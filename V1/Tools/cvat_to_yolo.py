@@ -14,8 +14,8 @@ Rules baked in (docs/labeling-rules.md):
     for "missing" fish nobody could box.
   - Frames with no boxes at all are dropped: in CVAT those are frames nobody labeled yet
     (every real tank frame has fish), not "no fish here".
-  - Train/val split in blocks of consecutive frames (val = every 5th block of 5), so near-identical
-    neighbouring frames don't leak between train and val.
+  - Train/val split ~80/20 in blocks of consecutive frames (val = every 5th block of 5 once there are
+    ≥ 50 frames), so near-identical neighbouring frames don't leak between train and val.
 """
 
 from __future__ import annotations
@@ -100,8 +100,9 @@ def main() -> None:
 
         stems = sorted(items)
         n_fish = n_ign = 0
+        block = 5 if len(stems) >= 50 else 1  # small first batches: still get a ~20% val set
         for i, stem in enumerate(stems):
-            split = "val" if (i // 5) % 5 == 4 else "train"
+            split = "val" if (i // block) % 5 == 4 else "train"
             img_path, boxes = items[stem]
             im = cv2.imread(str(img_path))
             h, w = im.shape[:2]

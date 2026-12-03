@@ -77,9 +77,10 @@ Fish-Behavior-Analysis/
 │   │   ├── track_video.py      🟢 main CLI ("trackerCLI"): video → tracks CSV (--max-seconds, --eye, --model)
 │   │   ├── replay.py           🟢 draw CSV boxes, IDs and trails back onto the video
 │   │   ├── track_report.py     🟢 tracking-quality report + verdict (thresholds rough until real fish)
-│   │   ├── prelabel.py         🟢 model pre-labels frames (YOLO txt) for Roboflow correction
+│   │   ├── prelabel.py         🟢 model pre-labels frames → CVAT YOLO 1.1 zip for correction
+│   │   ├── cvat_to_yolo.py     🟢 CVAT export(s) → YOLO train/val set (ignore areas greyed, empty frames skipped)
 │   ├── Training/
-│   │   └── fish_tracking_colab.ipynb 🟢 Colab: frames → train → pre-label → track → report/overlay
+│   │   └── fish_tracking_colab.ipynb 🟢 Colab: CVAT exports → train → pre-label → track → report/overlay
 │   └── configs/
 │       ├── capture_usb.yaml    🟢 USB stereo settings (device, 3840×1080@30, v4l2 controls, segments)
 │       ├── stereo_calib.yaml   🟡 v1 stereo calibration (in air, RMS 0.50 px, baseline 58 mm; center-only coverage → redo edges at lab mount)
@@ -226,9 +227,9 @@ Copy of Ultralytics `botsort.yaml`; tune once fish video exists. **Change one se
 ## Fine-tuning the tilapia detector (once recordings exist)
 1. **Record varied clips**: rest, feeding, clumps, glare, splashing, lab traffic, different lighting and days.
 2. **Extract** spaced-out frames (`extract_frames.py`).
-3. **Label** every visible fish, one class `fish`, with written rules: include partial and edge fish, tight boxes including the tail, separate boxes for overlapping fish. *An unlabeled fish teaches "not a fish."*
+3. **Label** in CVAT by `docs/labeling-rules.md`: box identifiable fish (head+body or most of silhouette), skip unreadable clumps / very bad glare (optional `ignore` box). *An identifiable fish left unboxed teaches "not a fish."*
 4. **Export YOLO format**: `images/{train,val}`, `labels/{train,val}`, one `class cx cy w h` line per fish (normalized). **Split by clip, not by frame.**
-5. **Train** (GPU / Colab / Roboflow, never the Pi):
+5. **Train** (GPU / Colab, never the Pi; labels from CVAT, rules in `docs/labeling-rules.md`):
    ```bash
    yolo detect train data=datasets/tilapia.yaml model=yolov8n.pt epochs=150 imgsz=1280 flipud=0.5   # = notebook section C
    ```
