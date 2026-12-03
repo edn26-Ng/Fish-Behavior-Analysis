@@ -87,8 +87,7 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 - **D. Pre-label** (`V1/Tools/prelabel.py`): model boxes the unlabeled frames → upload to the same Roboflow project, fix, re-export, retrain. Repeat.
 - **E. Track:** `track_video.py` → `track_report.py` → `replay.py` overlay (IDs + trails) → Drive `fish/tracks/`. `MAX_S = 60` for a quick test, `None` for full videos.
 - **Pass:** report verdict ✅ (typical track ≥ 10 s, extra long-lived IDs ≤ 25% of fish in view per minute, ≥ 80% of detections in tracks ≥ 1 s, ~0 impossible jumps) **and** the overlay shows fish keeping their ID through crossings.
-- **First real footage (Nov 23, `…_tank1_stereo_seg001/002.mkv`, 2 × 5 min, 30 fps, laptop Downloads):** whole tank in frame (camera higher than the planned 27"), ~60–80 fish, fish ~80–160 px long. **Net still on** (mesh over every fish) + inflow glare top-right + people visible beside the tank (masked). No `_ts.txt` downloaded → file fps (30) is used.
-  - ⚠️ A model trained with the net on must be **retrained after the net is removed** (fish look different).
+- **First real footage (Nov 23, `…_tank1_stereo_seg001/002.mkv`, 2 × 5 min, 30 fps, laptop Downloads):** whole tank in frame (camera higher than the planned 27"), ~60–80 fish, fish ~80–160 px long. Net covers only the tank edges (doesn't block fish). Inflow glare top-right (to reduce later; **box fish in the glare anyway**). People beside the tank are masked. No `_ts.txt` downloaded → file fps (30) is used.
 - **Then:** speed/accel (`features`), then stereo depth (needs rectification from `stereo_calib.yaml` + refraction correction).
 
 ## Tracking pipeline (`V1/Tools/track_video.py`, config `V1/configs/pipeline.yaml`) 🟢
