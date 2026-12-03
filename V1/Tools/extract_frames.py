@@ -10,7 +10,7 @@ Usage (laptop or Pi):
     python V1/Tools/extract_frames.py --video recordings/*.mkv --out datasets/frames/all   # several files
 
 ~20 min at --interval 3 → ~400 candidate frames; near-duplicates (fish not moving) are skipped.
-Preprocessing goes through Data_Pipeline.preprocess so training frames match inference.
+Preprocessing (de-glare + tank mask from --config) matches track_video.py, so training frames match inference.
 """
 
 from __future__ import annotations
@@ -24,13 +24,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root → `import V1...`
 from V1.Data_Pipeline.preprocess import preprocess  # noqa: E402
-
-
-def pick_eye(img: np.ndarray, eye: str) -> np.ndarray:
-    if eye == "full":
-        return img
-    half = img.shape[1] // 2
-    return img[:, :half] if eye == "left" else img[:, half: 2 * half]
+from V1.Data_Pipeline.deglare import deglare  # noqa: E402
+from V1.Data_Pipeline.source import _read_ts_file, pick_eye  # noqa: E402
 
 
 def signature(img: np.ndarray) -> np.ndarray:
@@ -43,24 +38,45 @@ def extract(video: str, out_dir: Path, interval_s: float, eye: str, min_diff: fl
     cap = cv2.VideoCapture(video)
     if not cap.isOpened():
         raise SystemExit(f"Cannot open {video}")
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    vp = Path(video)
+    ts = _read_ts_file(vp.with_name(vp.stem + "_ts.txt"))  # record_usb.py sidecar = real fps
+    if ts and len(ts) > 1 and ts[-1] > ts[0]:
+        fps = (len(ts) - 1) / ((ts[-1] - ts[0]) / 1000)
+    else:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        if not fps or fps > 240:  # mkv timebase sometimes reported as fps
+            fps = 30.0
     step = max(1, round(interval_s * fps))
     stem = Path(video).stem
+    pre = cfg.get("preprocess", {}) or {}
+    dg = pre.get("deglare") or {}
+    half = max(1, int(dg.get("window", 5))) // 2 if dg.get("enabled") else 0
     saved, idx, last = 0, 0, None
+    win: list[tuple[int, np.ndarray]] = []  # consecutive eye frames around the next target
     while True:
         ok = cap.grab()
         if not ok:
             break
-        if idx % step == 0:
+        if (idx + half) % step <= 2 * half:  # within ±half frames of a target (idx % step == 0)
             ok, frame = cap.retrieve()
             if not ok:
                 break
-            img, _ = preprocess(pick_eye(frame, eye), cfg)
-            sig = signature(img)
-            if last is None or float(np.abs(sig - last).mean()) >= min_diff:
-                cv2.imwrite(str(out_dir / f"{stem}_f{idx:06d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
-                last = sig
-                saved += 1
+            if win and win[-1][0] != idx - 1:
+                win = []
+            win.append((idx, pick_eye(frame, eye)))
+            target = idx - half
+            if target >= 0 and target % step == 0:
+                centre = next((k for k, (i, _) in enumerate(win) if i == target), None)
+                if centre is not None:
+                    raw = deglare([w for _, w in win], centre, int(dg.get("v_min", 190)),
+                                  int(dg.get("s_max", 70))) if half else win[centre][1]
+                    img, _ = preprocess(raw, pre)
+                    sig = signature(img)
+                    if last is None or float(np.abs(sig - last).mean()) >= min_diff:
+                        cv2.imwrite(str(out_dir / f"{stem}_f{target:06d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+                        last = sig
+                        saved += 1
+                win = []
         idx += 1
     cap.release()
     print(f"{Path(video).name}: {idx} frames read → {saved} saved")
@@ -76,7 +92,7 @@ def main() -> None:
                     help="stereo half to save (default left); 'full' for non-stereo video")
     ap.add_argument("--min-diff", type=float, default=2.0,
                     help="skip frames whose thumbnail differs less than this (0-255 scale, default 2)")
-    ap.add_argument("--config", help="pipeline config for preprocessing (optional)")
+    ap.add_argument("--config", help="pipeline config (e.g. V1/configs/pipeline.yaml): applies its preprocess: section (tank mask)")
     args = ap.parse_args()
 
     cfg = {}

@@ -9,6 +9,7 @@ from __future__ import annotations
 import platform
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterator
 
 import cv2
@@ -46,26 +47,51 @@ class BaseSource:
         self.release()
 
 
+def pick_eye(image: np.ndarray, eye: str) -> np.ndarray:
+    """Side-by-side stereo frame (left | right) -> one eye. 'full' returns the frame unchanged."""
+    if eye == "full":
+        return image
+    half = image.shape[1] // 2
+    return image[:, :half] if eye == "left" else image[:, half: 2 * half]
+
+
+def _read_ts_file(path: Path) -> list[float] | None:
+    """record_usb.py writes <video>_ts.txt: one timestamp (ms) per frame, '#' header."""
+    if not path.exists():
+        return None
+    vals = [float(l) for l in path.read_text().splitlines() if l.strip() and not l.startswith("#")]
+    return vals or None
+
+
 class FileSource(BaseSource):
     """
     Read from a video file.
-    timestamp = index / fps — processing speed never distorts measured fish speed.
+    timestamp: from <video>_ts.txt when record_usb.py wrote one (real camera timing, survives
+    dropped frames); otherwise index / fps. Processing speed never distorts measured fish speed.
+    eye: 'left' / 'right' crop one half of a side-by-side stereo recording; 'full' = whole frame.
     fps_override is required for raw Pi .h264 files (no FPS metadata).
     """
 
-    # DEFAULT: fps_override=None reads FPS from the file. Set it to the Pi's recording FPS for raw .h264 once capture settings are fixed.
-    def __init__(self, path: str, fps_override: float | None = None) -> None:
+    # DEFAULT: fps_override=None reads FPS from the _ts.txt sidecar or the file.
+    def __init__(self, path: str, fps_override: float | None = None, eye: str = "full") -> None:
+        if eye not in ("left", "right", "full"):
+            raise ValueError(f"eye must be left, right or full, not {eye!r}")
         self._cap = cv2.VideoCapture(path)
         if not self._cap.isOpened():
             raise OSError(f"Cannot open video file: {path}")
+        self._eye = eye
+        p = Path(path)
+        self._ts = _read_ts_file(p.with_name(p.stem + "_ts.txt"))
 
         if fps_override is not None:
             self._fps = float(fps_override)
+        elif self._ts and len(self._ts) > 1 and self._ts[-1] > self._ts[0]:
+            self._fps = (len(self._ts) - 1) / ((self._ts[-1] - self._ts[0]) / 1000)
         else:
             self._fps = self._cap.get(cv2.CAP_PROP_FPS)
-            if not self._fps or self._fps <= 0:
+            if not self._fps or self._fps <= 0 or self._fps > 240:
                 raise ValueError(
-                    f"File '{path}' has no FPS metadata. "
+                    f"File '{path}' has no usable FPS metadata. "
                     "Pass fps_override= (e.g. fps_override=30) or convert to .mp4 first."
                 )
 
@@ -79,11 +105,11 @@ class FileSource(BaseSource):
         ok, image = self._cap.read()
         if not ok:
             return None
-        frame = Frame(
-            image=image,
-            index=self._index,
-            timestamp=self._index / self._fps,
-        )
+        if self._ts and self._index < len(self._ts):
+            t = (self._ts[self._index] - self._ts[0]) / 1000
+        else:
+            t = self._index / self._fps
+        frame = Frame(image=pick_eye(image, self._eye), index=self._index, timestamp=t)
         self._index += 1
         return frame
 
@@ -156,6 +182,7 @@ def build_source(cfg: dict) -> BaseSource:
         return FileSource(
             path=cfg["path"],
             fps_override=cfg.get("fps_override"),  # DEFAULT: None; set source.fps_override for raw Pi .h264 recordings.
+            eye=cfg.get("eye", "full"),            # DEFAULT: full frame; "left" for side-by-side stereo recordings.
         )
 
     if src_type == "webcam":

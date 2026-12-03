@@ -34,6 +34,7 @@ class Tracker:
             image,
             conf=self._detector.conf,
             classes=self._detector.classes,
+            imgsz=self._detector.imgsz,
             persist=True,
             tracker=self._tracker_cfg,
             verbose=False,

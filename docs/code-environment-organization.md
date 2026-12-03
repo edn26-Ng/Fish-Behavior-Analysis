@@ -66,16 +66,20 @@ Fish-Behavior-Analysis/
 │   │   └── record.py           ⚪ ribbon-camera recorder (picamera2); not in use since the switch to the USB stereo camera
 │   ├── Data_Pipeline/
 │   │   ├── source.py           🟡 frame sources (file, webcam; Pi placeholder)
-│   │   ├── preprocess.py       🟡 pass-through default (mask/crop/undistort need footage + calibration)
+│   │   ├── preprocess.py       🟢 tank mask (+ optional crop); undistort/CLAHE/denoise not yet
+│   │   ├── deglare.py          🟢 temporal de-glare: darkest pixel over 5 frames inside glare areas
 │   │   ├── detector.py         🟡 YOLO wrapper; stock COCO weights by default
 │   │   ├── tracker.py          🟡 tracking on every frame; stock BoT-SORT by default
 │   │   └── logger.py           ✅ per-frame CSV writer
 │   ├── Tools/
 │   │   ├── extract_frames.py   🟢 spaced, de-duplicated left-eye frames for labeling
 │   │   ├── calibrate_stereo.py 🟢 USB stereo calibration from a checkerboard video → configs/stereo_calib.yaml
-│   │   ├── track_video.py      ⬜ main CLI ("trackerCLI"), file exists but empty
-│   │   ├── replay.py           ⬜ draw CSV back onto video
-│   │   ├── track_report.py     🦴 tracking-quality report (thresholds need fish data)
+│   │   ├── track_video.py      🟢 main CLI ("trackerCLI"): video → tracks CSV (--max-seconds, --eye, --model)
+│   │   ├── replay.py           🟢 draw CSV boxes, IDs and trails back onto the video
+│   │   ├── track_report.py     🟢 tracking-quality report + verdict (thresholds rough until real fish)
+│   │   ├── prelabel.py         🟢 model pre-labels frames (YOLO txt) for Roboflow correction
+│   ├── Training/
+│   │   └── fish_tracking_colab.ipynb 🟢 Colab: frames → train → pre-label → track → report/overlay
 │   └── configs/
 │       ├── capture_usb.yaml    🟢 USB stereo settings (device, 3840×1080@30, v4l2 controls, segments)
 │       ├── stereo_calib.yaml   🟡 v1 stereo calibration (in air, RMS 0.50 px, baseline 58 mm; center-only coverage → redo edges at lab mount)
@@ -183,47 +187,28 @@ Write them with the same rule: **real logic now, environment-specific values as 
 - Coordinates in **original-frame pixels** (crop offset added back).
 - Save a copy of the run's config next to the CSV for reproducibility.
 
-### `V1/Tools/track_video.py` ⬜ (main program / "trackerCLI")
+### `V1/Tools/track_video.py` 🟢 (main program / "trackerCLI")
 **Job:** source → preprocess → detect + track → log, for one video.
 ```bash
 python V1/Tools/track_video.py --config V1/configs/pipeline.yaml --video recordings/clip1.mp4 --out runs/tracks/clip1.csv
 ```
 - CLI args override config values. Progress printout; no display window needed.
 
-### `V1/Tools/replay.py` ⬜
+### `V1/Tools/replay.py` 🟢
 **Job:** draw the CSV's boxes and IDs back onto the video. Stage-5 check that **replay matches the CSV**. Option to save the overlay video.
 
-### `V1/Tools/track_report.py` 🦴
+### `V1/Tools/track_report.py` 🟢
 **Job:** measure tracking quality. Decides whether re-ID (FishNet recipe) is ever needed.
 - Number of unique IDs vs estimated fish count (50–100), track-length distribution, fragmented tracks, impossible jumps (likely ID switches).
-- Skeleton now; jump/length thresholds need real fish data.
+- Thresholds (`--min-track-s 1`, `--max-jump-bodies 1`) are rough until checked against replay on real fish.
 
 ### `V1/Tools/extract_frames.py` 🟢
 **Job:** pull labeling frames **spread out in time** (e.g. every 3–5 s), skip near-duplicates, apply the same preprocessing, write images for CVAT/Roboflow.
 
-### `V1/configs/pipeline.yaml` ⬜
-```yaml
-source:
-  type: file                  # file | webcam | picamera2
-  path: recordings/clip1.mp4
-  fps_override: null          # e.g. 30 for raw Pi .h264
-preprocess:
-  undistort: false
-  calibration_file: null
-  tank_mask: {enabled: false, center: null, radius: null}
-  crop_to_mask: false
-  clahe: false
-  denoise: false
-detector:
-  model: yolov8n.pt           # later: models/tilapia_v1.pt
-  conf: 0.25
-  classes: null               # testing: [0] = person
-tracker: configs/tracker_fish.yaml
-output:
-  dir: runs/tracks
-```
+### `V1/configs/pipeline.yaml` 🟢
+Source (`eye: left` for stereo recordings, fps from `_ts.txt`), preprocess (tank mask, off until measured), detector (`models/tilapia_v1.pt`, `imgsz: 1280`, `conf: 0.1`), tracker path, output dir. See the file's comments.
 
-### `V1/configs/tracker_fish.yaml` 🦴
+### `V1/configs/tracker_fish.yaml` 🟡
 Copy of Ultralytics `botsort.yaml`; tune once fish video exists. **Change one setting at a time.**
 
 | Setting | Meaning | Fish note |
@@ -245,7 +230,7 @@ Copy of Ultralytics `botsort.yaml`; tune once fish video exists. **Change one se
 4. **Export YOLO format**: `images/{train,val}`, `labels/{train,val}`, one `class cx cy w h` line per fish (normalized). **Split by clip, not by frame.**
 5. **Train** (GPU / Colab / Roboflow, never the Pi):
    ```bash
-   yolo detect train data=datasets/tilapia.yaml model=yolov8n.pt epochs=100 imgsz=640 flipud=0.5
+   yolo detect train data=datasets/tilapia.yaml model=yolov8n.pt epochs=150 imgsz=1280 flipud=0.5   # = notebook section C
    ```
    Raise `imgsz` (960–1280) if fish look tiny. `flipud` is valid because the view is top-down.
 6. **Evaluate**: precision, recall, mAP50, **plus watching a never-seen clip** (clumps, glare, edges).
@@ -273,10 +258,8 @@ Copy of Ultralytics `botsort.yaml`; tune once fish video exists. **Change one se
 | Behavior classifier (temporal window) | Features + behavior labels |
 | FishNet-style re-ID | `track_report.py` showing harmful ID switches |
 
-## Known issues in `V1/` (fix before running `track_video.py`)
-- **Key mismatch:** `tracker.py` returns `cls_name`, but `logger.py` reads `det["cls"]` → `KeyError` on the first logged row. Rename one side.
-- **`track_id` can be `None`** (tracker docstring); filter those detections before calling `logger.write_frame()`.
-- **Relative import** `from .detector import ...` in `tracker.py` only works when `Data_Pipeline` is imported as a package. Add `__init__.py` files (or run with `python -m`) so `V1/Tools/track_video.py` can import the pipeline.
+## Known issues in `V1/`
+- None open. (Fixed: `cls` key mismatch, `track_id=None` rows filtered, package `__init__.py` files.)
 
 ## Known issues in `webcam_demo/` (not fixing; don't copy into `V1/`)
 - `ThreadedDetector` drops frames, and results lag the displayed frame.
