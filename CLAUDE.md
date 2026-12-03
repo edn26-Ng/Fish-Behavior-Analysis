@@ -57,6 +57,7 @@ Records the USB stereo camera on the Pi; processing is offline.
 - **Download (from laptop):** `scp nk693@<pi-ip>:~/Fish-Behavior-Analysis/recordings/* .`
 - **Verified on the Pi 4:** `record_usb.py` 60 s at 3840×1080 @ 30 → **1797 frames, 29.94 fps, 654 MB** ✅
 - ⚠️ **Storage: ~39 GB/hour at 3840×1080@30** (654 MB/min measured). 64 GB card (48 GB free after OS) holds ~1 h 10 min → **USB SSD needed for multi-hour pre-feed recording**, or drop to 10 fps / 2560×720 for slow pre-feed periods.
+- ⚠️ **Each segment starts ~0.6 s near-black** (auto-exposure re-settles when ffmpeg reopens the camera; measured on Nov 23 footage). **Lock exposure** in the lab to avoid it; `extract_frames.py` skips the first 1 s.
 - **Gotchas:** stopping with Ctrl-C closes the file cleanly (ffmpeg gets SIGINT). Frame drops are flagged if measured fps < 90% of requested. Download over the hotspot runs ~11 MB/s (≈1 h per hour of footage) → move long recordings with a USB SSD/stick.
 - **Long runs over SSH:** run inside `tmux` (`tmux new -s rec`, detach Ctrl+B D, `tmux attach -t rec`); a dropped SSH session otherwise kills the recording.
 
@@ -82,7 +83,7 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 **Labeling = CVAT** (Evan's workflow, `docs/labeling-rules.md`). Training/pre-label/tracking = one Colab notebook on a free GPU. Repo is public → it clones `main`.
 - **Detector goal = group behaviour:** reliable on the fish it finds (~20–30 boxed per frame), not every fish.
 - **Stereo plan:** train on the **left eye only**; then run the same detector on left and right **separately** (two instances, `--eye left|right`); depth from matching them later.
-- **Frames:** left eye every 3 s, de-glared + masked. **Done for Nov 23 footage: 202 frames in laptop `Downloads/fish_frames/session1/`** (extracted locally with `extract_frames.py`; seek-based, resumable).
+- **Frames:** left eye every 3 s, de-glared + masked. **Done for Nov 23 footage: 202 frames in laptop `Downloads/fish_frames/session1/`** (the two `_f000000` frames are near-black: leave them unboxed in CVAT → skipped in training) (extracted locally with `extract_frames.py`; seek-based, resumable).
 - **CVAT:** task, labels `fish` (+ optional `ignore`), upload frames, *Advanced → Segment size 50* (jobs of 50). Box rules: head+body or most of silhouette → box; unreadable black-mass clump or VERY bad glare → don't (optional `ignore` box). Export **YOLO 1.1 + Save images** → Drive `fish/cvat/`.
 - **Colab:** Drive `fish/` (`cvat/` exports, `videos/` for tracking). *Runtime → T4 GPU*. **A** every session.
   - **C. Train:** `cvat_to_yolo.py` (all exports; empty frames = unlabeled → skipped; `ignore` boxes greyed out; ~80/20 split in time blocks) → YOLOv8n **imgsz 1280**, `flipud` → `fish/models/tilapia_v1.pt`. Ready when recall + mAP50 ≳ 0.8.
@@ -118,6 +119,7 @@ Pulls spaced, non-duplicate frames from recordings for YOLO box labeling.
 - `python V1/Tools/extract_frames.py --video recordings/*fish*.mkv --out datasets/frames/session1 --interval 3`
 - Saves the **left eye** by default (`--eye right|full`); skips near-identical frames (`--min-diff`, default 2). ~20 min @ 3 s → ≤400 frames.
 - `--config V1/configs/pipeline.yaml` applies its `preprocess:` section (de-glare + tank mask) so training matches tracking. FPS comes from the `_ts.txt` sidecar, else the file.
+- **Skips the first 1 s of each video** (`--skip-start`): the recorder restarts ffmpeg every segment, the camera's auto-exposure resets and the first ~17 frames (~0.6 s) are near-black. Frame names keep the same grid (`_f000090`, `_f000180`, …).
 - **Seeks** to each target frame (fast for MJPG) and is **resumable**: existing outputs are skipped, so just rerun if interrupted. On the laptop's Claude shell, runs of >3 min must be split (rerun continues).
 - `datasets/` is gitignored.
 
