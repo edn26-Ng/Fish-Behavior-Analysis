@@ -84,7 +84,7 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 - **Detector goal = group behaviour:** reliable on the fish it finds (~20–30 boxed per frame), not every fish.
 - **Stereo plan:** train on the **left eye only**; then run the same detector on left and right **separately** (two instances, `--eye left|right`); depth from matching them later.
 - **Frames:** left eye every 3 s, de-glared + masked. **Done for Nov 23 footage: 202 frames in laptop `Downloads/fish_frames/session1/`** (the two `_f000000` frames are near-black: leave them unboxed in CVAT → skipped in training) (extracted locally with `extract_frames.py`; seek-based, resumable).
-- **CVAT:** task, labels `fish` (+ optional `ignore`), upload frames, *Advanced → Segment size 50* (jobs of 50). Box rules: head+body or most of silhouette → box; unreadable black-mass clump or VERY bad glare → don't (optional `ignore` box). Export **YOLO 1.1 + Save images** → Drive `fish/cvat/`.
+- **CVAT:** task, labels `fish` (+ optional `ignore`), upload frames, *Advanced → Segment size 50* (jobs of 50). Box rules: head+body or most of silhouette → box; unreadable black-mass clump or VERY bad glare → don't (optional `ignore` box). Export **YOLO 1.1, no images** (free plan) → Drive `fish/cvat/`; images come from `fish/frames_session1.zip`.
 - **Colab:** Drive `fish/` (`cvat/` exports, `videos/` for tracking). *Runtime → T4 GPU*. **A** every session.
   - **C. Train:** `cvat_to_yolo.py` (all exports; empty frames = unlabeled → skipped; `ignore` boxes greyed out; ~80/20 split in time blocks) → YOLOv8n **imgsz 1280**, `flipud` → `fish/models/tilapia_v1.pt`. Ready when recall + mAP50 ≳ 0.8.
   - **D. Pre-label:** `prelabel.py` → `fish/prelabel_cvat.zip` (YOLO 1.1) → CVAT *Upload annotations* → fix → export → retrain. Repeat.
@@ -113,6 +113,7 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 - `python V1/Tools/cvat_to_yolo.py --export a.zip b.zip [--images frames/] --out datasets/fish_v1` → `data.yaml` for training. Reads YOLO 1.1 or Ultralytics exports; label `fish` → class 0; labels containing ignore/clump/glare → greyed out.
 - `python V1/Tools/prelabel.py --model models/tilapia_v1.pt --images frames/ --out prelabel_cvat.zip` → CVAT-importable YOLO 1.1 (`--format yolo` for a plain folder).
 - Image names must match the frames uploaded to CVAT (`<video stem>_f<frame>.jpg`).
+- **Free CVAT can't export images** → export **YOLO 1.1 without images**; training takes the images from Drive `fish/frames_session1.zip` (uploaded, 202 frames). Checked on the first real export (3 frames, ~41 boxes/frame). Under 5 labeled frames → validates on train.
 
 ## Labeling frames (`V1/Tools/extract_frames.py`) 🟢
 Pulls spaced, non-duplicate frames from recordings for YOLO box labeling.

@@ -120,7 +120,11 @@ def main() -> None:
             (out / "labels" / split / f"{stem}.txt").write_text("\n".join(lines) + "\n")
 
     n_val = len(list((out / "images" / "val").iterdir()))
-    data = {"path": str(out.resolve()), "train": "images/train", "val": "images/val", "nc": 1, "names": ["fish"]}
+    val_dir = "images/val"
+    if n_val == 0:  # fewer than 5 labeled frames: validate on train so training can still run
+        val_dir = "images/train"
+        print("⚠️ Under 5 labeled frames: no val split, validating on train (metrics will look too good).")
+    data = {"path": str(out.resolve()), "train": "images/train", "val": val_dir, "nc": 1, "names": ["fish"]}
     (out / "data.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
     print(f"{len(stems)} labeled frames ({len(stems) - n_val} train / {n_val} val), "
           f"{n_fish} fish boxes ({n_fish / max(len(stems), 1):.1f}/frame), {n_ign} ignore areas painted grey")

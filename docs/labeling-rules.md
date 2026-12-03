@@ -15,7 +15,7 @@ need to find every fish.
 2. Upload the frame images.
 3. *Advanced configuration → **Segment size: 50*** → the task is split into jobs of 50 frames, so
    labeling can be done one batch at a time.
-4. Export when a job is done: *Actions → Export task dataset → **YOLO 1.1**, tick **Save images***.
+4. Export when a job is done: *Actions → Export task dataset → **YOLO 1.1***, **without** images (free CVAT can't export them; training takes the images from Drive `fish/frames_session1.zip`).
    Frames with no boxes are treated as "not labeled yet" and skipped in training.
 
 ## Boxing rules
