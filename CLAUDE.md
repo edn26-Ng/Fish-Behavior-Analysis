@@ -87,6 +87,8 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 - **D. Pre-label** (`V1/Tools/prelabel.py`): model boxes the unlabeled frames → upload to the same Roboflow project, fix, re-export, retrain. Repeat.
 - **E. Track:** `track_video.py` → `track_report.py` → `replay.py` overlay (IDs + trails) → Drive `fish/tracks/`. `MAX_S = 60` for a quick test, `None` for full videos.
 - **Pass:** report verdict ✅ (typical track ≥ 10 s, extra long-lived IDs ≤ 25% of fish in view per minute, ≥ 80% of detections in tracks ≥ 1 s, ~0 impossible jumps) **and** the overlay shows fish keeping their ID through crossings.
+- **First real footage (Nov 23, `…_tank1_stereo_seg001/002.mkv`, 2 × 5 min, 30 fps, laptop Downloads):** whole tank in frame (camera higher than the planned 27"), ~60–80 fish, fish ~80–160 px long. **Net still on** (mesh over every fish) + inflow glare top-right + people visible beside the tank (masked). No `_ts.txt` downloaded → file fps (30) is used.
+  - ⚠️ A model trained with the net on must be **retrained after the net is removed** (fish look different).
 - **Then:** speed/accel (`features`), then stereo depth (needs rectification from `stereo_calib.yaml` + refraction correction).
 
 ## Tracking pipeline (`V1/Tools/track_video.py`, config `V1/configs/pipeline.yaml`) 🟢
@@ -95,7 +97,7 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 - **Timing:** `FileSource` reads `<video>_ts.txt` (record_usb.py) → real per-frame timestamps + fps; falls back to file fps.
 - **Detector:** `models/tilapia_v1.pt` (gitignored, copy from Drive `fish/models/`), `imgsz: 1280` must match training, `conf: 0.1` on purpose (tracker's 2nd pass uses weak boxes).
 - **Tracker (`tracker_fish.yaml`):** BoT-SORT, `gmc_method: none` (fixed camera), `track_buffer: 60` (2 s @ 30 fps), re-ID off. Tune **one setting at a time**, judged by `track_report.py`.
-- **Tank mask (`preprocess.tank_mask`):** circle, outside → black. Off until center/radius are read from a tank frame (left-eye px). Set it **before** the final labeling set; training and tracking must match. Keep `crop_to_mask: false`.
+- **Tank mask (`preprocess.tank_mask`):** circle, outside → black. **Set: center (935, 520), r 500 px** (left eye, Nov 23 tank1 footage). Re-measure if the camera moves; training and tracking must use the same mask. Keep `crop_to_mask: false`.
 - **`track_report.py --csv … --fish-count 75`:** fish/frame, unique IDs, IDs ≥ 1 s, extra IDs/min, typical track length (per detection, so junk 2-frame IDs don't hide good tracks), gaps, impossible jumps (> 1 box diagonal/frame) + verdict.
 - **`replay.py --video … --csv … --out x.mp4 --no-display`:** boxes, IDs, 30-frame trails; stops at the CSV's last frame.
 - **Verified** end to end on a synthetic stereo `.mkv` + `_ts.txt` (extract → train → prelabel → track → report → replay; CPU 12 fps at imgsz 640). Not yet on real fish.
