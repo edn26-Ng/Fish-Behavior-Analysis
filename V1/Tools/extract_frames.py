@@ -34,7 +34,8 @@ def signature(img: np.ndarray) -> np.ndarray:
     return cv2.resize(g, (64, 36), interpolation=cv2.INTER_AREA).astype(np.float32)
 
 
-def extract(video: str, out_dir: Path, interval_s: float, eye: str, min_diff: float, cfg: dict) -> int:
+def extract(video: str, out_dir: Path, interval_s: float, eye: str, min_diff: float, cfg: dict,
+            skip_start_s: float = 1.0) -> int:
     cap = cv2.VideoCapture(video)
     if not cap.isOpened():
         raise SystemExit(f"Cannot open {video}")
@@ -68,7 +69,10 @@ def extract(video: str, out_dir: Path, interval_s: float, eye: str, min_diff: fl
     if total > 0:
         # Seek straight to each target (fast for MJPG: every frame is a keyframe). Resumable:
         # frames already in out_dir are skipped, so an interrupted run can simply be rerun.
-        for target in range(0, total, step):
+        skip = round(skip_start_s * fps)  # camera auto-exposure re-settles at each segment start
+        for target in range(0, total, step):  # same frame grid as before, so names stay stable
+            if target < skip:
+                continue
             done = out_dir / f"{stem}_f{target:06d}.jpg"
             if done.exists():
                 last = signature(cv2.imread(str(done)))
@@ -98,7 +102,7 @@ def extract(video: str, out_dir: Path, interval_s: float, eye: str, min_diff: fl
                     win = []
                 win.append((idx, pick_eye(frame, eye)))
                 target = idx - half
-                if target >= 0 and target % step == 0:
+                if target >= round(skip_start_s * fps) and target % step == 0:
                     centre = next((k for k, (i, _) in enumerate(win) if i == target), None)
                     if centre is not None:
                         save(target, [w for _, w in win], centre)
@@ -118,6 +122,8 @@ def main() -> None:
                     help="stereo half to save (default left); 'full' for non-stereo video")
     ap.add_argument("--min-diff", type=float, default=2.0,
                     help="skip frames whose thumbnail differs less than this (0-255 scale, default 2)")
+    ap.add_argument("--skip-start", type=float, default=1.0,
+                    help="skip the first N s of each video: auto-exposure re-settles at every segment start (default 1)")
     ap.add_argument("--config", help="pipeline config (e.g. V1/configs/pipeline.yaml): applies its preprocess: section (tank mask)")
     args = ap.parse_args()
 
@@ -128,7 +134,7 @@ def main() -> None:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    total = sum(extract(v, out, args.interval, args.eye, args.min_diff, cfg) for v in args.video)
+    total = sum(extract(v, out, args.interval, args.eye, args.min_diff, cfg, args.skip_start) for v in args.video)
     print(f"Total: {total} frames in {out.resolve()}")
 
 
