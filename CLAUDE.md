@@ -78,16 +78,18 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 - **Pi `git pull` after this file is committed:** if the Pi made its own copy, move it first (`mv V1/configs/stereo_calib.yaml ~/`), or pull fails on the untracked file.
 - **Gotchas:** calibration is **in air**; underwater depth needs a refraction correction (bucket test still to do). Recalibrate if the camera is dropped or anything on it changes. Uses OpenCV's rational distortion model (wide lenses). Verified on synthetic stereo video: recovered a 60.0 mm baseline exactly.
 
-## Fish tracking (`V1/Training/fish_tracking_colab.ipynb`) 🟡 built, needs labels
-**One Colab notebook does everything on a free GPU** (nothing installed on laptop or Pi). Repo is public → it clones `main`.
-- **Setup:** Drive folder `fish/videos/` ← each `…_stereo_segXXX.mkv` **+ its `_ts.txt`**. Colab: *Runtime → T4 GPU*. Run section **A** every session.
-- **B. Frames:** left eye every 3 s → `fish/frames_session1.zip` → Roboflow (Object Detection, class `fish`).
-  - Label **30 frames first**: every visible fish, tight box incl. tail, skip <½ visible. Export **YOLOv8 zip, no resize/augment** → `fish/roboflow.zip`.
-- **C. Train:** YOLOv8n, **imgsz 1280**, `flipud` (top-down) → `fish/models/tilapia_v1.pt`. Ready when recall + mAP50 ≳ 0.8.
-- **D. Pre-label** (`V1/Tools/prelabel.py`): model boxes the unlabeled frames → upload to the same Roboflow project, fix, re-export, retrain. Repeat.
-- **E. Track:** `track_video.py` → `track_report.py` → `replay.py` overlay (IDs + trails) → Drive `fish/tracks/`. `MAX_S = 60` for a quick test, `None` for full videos.
+## Fish tracking (`V1/Training/fish_tracking_colab.ipynb`) 🟡 frames ready, labeling in CVAT
+**Labeling = CVAT** (Evan's workflow, `docs/labeling-rules.md`). Training/pre-label/tracking = one Colab notebook on a free GPU. Repo is public → it clones `main`.
+- **Detector goal = group behaviour:** reliable on the fish it finds (~20–30 boxed per frame), not every fish.
+- **Stereo plan:** train on the **left eye only**; then run the same detector on left and right **separately** (two instances, `--eye left|right`); depth from matching them later.
+- **Frames:** left eye every 3 s, de-glared + masked. **Done for Nov 23 footage: 202 frames in laptop `Downloads/fish_frames/session1/`** (extracted locally with `extract_frames.py`; seek-based, resumable).
+- **CVAT:** task, labels `fish` (+ optional `ignore`), upload frames, *Advanced → Segment size 50* (jobs of 50). Box rules: head+body or most of silhouette → box; unreadable black-mass clump or VERY bad glare → don't (optional `ignore` box). Export **YOLO 1.1 + Save images** → Drive `fish/cvat/`.
+- **Colab:** Drive `fish/` (`cvat/` exports, `videos/` for tracking). *Runtime → T4 GPU*. **A** every session.
+  - **C. Train:** `cvat_to_yolo.py` (all exports; empty frames = unlabeled → skipped; `ignore` boxes greyed out; ~80/20 split in time blocks) → YOLOv8n **imgsz 1280**, `flipud` → `fish/models/tilapia_v1.pt`. Ready when recall + mAP50 ≳ 0.8.
+  - **D. Pre-label:** `prelabel.py` → `fish/prelabel_cvat.zip` (YOLO 1.1) → CVAT *Upload annotations* → fix → export → retrain. Repeat.
+  - **E. Track:** per video and eye (`EYES`): `track_video.py` → `track_report.py` → `replay.py` overlay → Drive `fish/tracks/`. `MAX_S = 60` quick test.
 - **Pass:** report verdict ✅ (typical track ≥ 10 s, extra long-lived IDs ≤ 25% of fish in view per minute, ≥ 80% of detections in tracks ≥ 1 s, ~0 impossible jumps) **and** the overlay shows fish keeping their ID through crossings.
-- **First real footage (Nov 23, `…_tank1_stereo_seg001/002.mkv`, 2 × 5 min, 30 fps, laptop Downloads):** whole tank in frame (camera higher than the planned 27"), ~60–80 fish, fish ~80–160 px long. Net covers only the tank edges (doesn't block fish). Inflow glare top-right (to reduce later; **box fish in the glare anyway**). People beside the tank are masked. No `_ts.txt` downloaded → file fps (30) is used.
+- **First real footage (Nov 23, `…_tank1_stereo_seg001/002.mkv`, 2 × 5 min, 30 fps, laptop Downloads):** whole tank in frame (camera higher than the planned 27"), ~60–80 fish, fish ~80–160 px long. Net covers only the tank edges (doesn't block fish). Inflow glare top-right (to reduce later; box fish in glare if identifiable, skip only VERY bad glare). People beside the tank are masked. No `_ts.txt` downloaded → file fps (30) is used.
 - **Then:** speed/accel (`features`), then stereo depth (needs rectification from `stereo_calib.yaml` + refraction correction).
 
 ## Tracking pipeline (`V1/Tools/track_video.py`, config `V1/configs/pipeline.yaml`) 🟢
@@ -106,11 +108,17 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 - **Verified** end to end on a synthetic stereo `.mkv` + `_ts.txt` (extract → train → prelabel → track → report → replay; CPU 12 fps at imgsz 640). Not yet on real fish.
 - **Gotchas:** needs `lap` (in `requirements.txt` + notebook). A weak early model makes many 2–5-frame junk IDs; drop tracks < 1 s before features. More labels fix this before tracker tuning does.
 
+## CVAT ↔ YOLO (`V1/Tools/cvat_to_yolo.py`, `V1/Tools/prelabel.py`) 🟢
+- `python V1/Tools/cvat_to_yolo.py --export a.zip b.zip [--images frames/] --out datasets/fish_v1` → `data.yaml` for training. Reads YOLO 1.1 or Ultralytics exports; label `fish` → class 0; labels containing ignore/clump/glare → greyed out.
+- `python V1/Tools/prelabel.py --model models/tilapia_v1.pt --images frames/ --out prelabel_cvat.zip` → CVAT-importable YOLO 1.1 (`--format yolo` for a plain folder).
+- Image names must match the frames uploaded to CVAT (`<video stem>_f<frame>.jpg`).
+
 ## Labeling frames (`V1/Tools/extract_frames.py`) 🟢
 Pulls spaced, non-duplicate frames from recordings for YOLO box labeling.
 - `python V1/Tools/extract_frames.py --video recordings/*fish*.mkv --out datasets/frames/session1 --interval 3`
 - Saves the **left eye** by default (`--eye right|full`); skips near-identical frames (`--min-diff`, default 2). ~20 min @ 3 s → ≤400 frames.
-- `--config V1/configs/pipeline.yaml` applies its `preprocess:` section (tank mask) so training matches tracking. FPS comes from the `_ts.txt` sidecar.
+- `--config V1/configs/pipeline.yaml` applies its `preprocess:` section (de-glare + tank mask) so training matches tracking. FPS comes from the `_ts.txt` sidecar, else the file.
+- **Seeks** to each target frame (fast for MJPG) and is **resumable**: existing outputs are skipped, so just rerun if interrupted. On the laptop's Claude shell, runs of >3 min must be split (rerun continues).
 - `datasets/` is gitignored.
 
 ## Ribbon-camera capture (`V1/Capture/record.py`) ⚪ not in use
