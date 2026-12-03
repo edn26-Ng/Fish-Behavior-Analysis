@@ -13,6 +13,7 @@ source.eye (default left) is tracked; CSV pixels are in that eye's image.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 import time
 from pathlib import Path
@@ -24,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from V1.Data_Pipeline.source import build_source
 from V1.Data_Pipeline.preprocess import preprocess
+from V1.Data_Pipeline.deglare import deglare_stream
 from V1.Data_Pipeline.detector import build_detector
 from V1.Data_Pipeline.tracker import build_tracker
 from V1.Data_Pipeline.logger import CSVLogger
@@ -63,7 +65,12 @@ def run(cfg: dict, config_path: str, max_seconds: float | None = None) -> None:
     with build_source(cfg["source"]) as src, \
          CSVLogger(out_path, video_name, config_path=config_path) as log:
 
-        for frame in src:
+        frames = deglare_stream(
+            src, cfg.get("preprocess", {}).get("deglare"),
+            get_image=lambda f: f.image,
+            set_image=lambda f, img: dataclasses.replace(f, image=img),
+        )
+        for frame in frames:
             if max_seconds and frame.timestamp > max_seconds:
                 break
             image, crop_offset = preprocess(frame.image, cfg.get("preprocess", {}))

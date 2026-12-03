@@ -96,6 +96,10 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 - **Timing:** `FileSource` reads `<video>_ts.txt` (record_usb.py) → real per-frame timestamps + fps; falls back to file fps.
 - **Detector:** `models/tilapia_v1.pt` (gitignored, copy from Drive `fish/models/`), `imgsz: 1280` must match training, `conf: 0.1` on purpose (tracker's 2nd pass uses weak boxes).
 - **Tracker (`tracker_fish.yaml`):** BoT-SORT, `gmc_method: none` (fixed camera), `track_buffer: 60` (2 s @ 30 fps), re-ID off. Tune **one setting at a time**, judged by `track_report.py`.
+- **De-glare (`preprocess.deglare`, `V1/Data_Pipeline/deglare.py`) 🟢 on:** surface glare flickers, fish don't → inside bright + colourless areas each pixel takes its **darkest value over 5 frames** (±67 ms). Sparkle disappears, fish under it show through; rest of the frame untouched.
+  - Applied **identically** in `extract_frames.py` (labeling) and `track_video.py` (tracking). Changing `window`/`v_min`/`s_max` = re-extract frames + retrain.
+  - Can't fix: constant white foam under the inflow, pixels blown out in all 5 frames. Spatial contrast (CLAHE, highlight compression) was tested and made glare **worse**.
+  - Cost ~40 ms/frame on CPU. Real fix stays physical: polarizing filter, calmer inflow, locked exposure.
 - **Tank mask (`preprocess.tank_mask`):** circle, outside → black. **Set: center (935, 520), r 500 px** (left eye, Nov 23 tank1 footage). Re-measure if the camera moves; training and tracking must use the same mask. Keep `crop_to_mask: false`.
 - **`track_report.py --csv … --fish-count 75`:** fish/frame, unique IDs, IDs ≥ 1 s, extra IDs/min, typical track length (per detection, so junk 2-frame IDs don't hide good tracks), gaps, impossible jumps (> 1 box diagonal/frame) + verdict.
 - **`replay.py --video … --csv … --out x.mp4 --no-display`:** boxes, IDs, 30-frame trails; stops at the CSV's last frame.

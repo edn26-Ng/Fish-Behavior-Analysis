@@ -11,10 +11,15 @@ source:
 preprocess:
   undistort: false            # not implemented yet (needed for depth, not for detection)
   calibration_file: V1/configs/stereo_calib.yaml
-  tank_mask:
-    enabled: false            # set center/radius from a tank frame (left-eye pixels), then true
-    center: null              # [cx, cy] in pixels
-    radius: null              # pixels
+  tank_mask:                  # measured on Nov 23 tank1 footage (left eye); re-measure if the camera moves
+    enabled: true
+    center: [935, 520]        # [cx, cy] left-eye pixels
+    radius: 500               # covers the water; excludes rim, tarp, people beside the tank
+  deglare:                    # temporal de-glare (V1/Data_Pipeline/deglare.py), runs before the mask
+    enabled: true
+    window: 5                 # frames (5 = ±2 frames ≈ ±67 ms at 30 fps); 3 = gentler, 7 = stronger
+    v_min: 190                # glare = brightness >= v_min ...
+    s_max: 70                 # ... and colour saturation <= s_max (pale fish keep their colour)
   crop_to_mask: false         # keep false: labels and tracking stay in full-frame coordinates
   clahe: false
   denoise: false

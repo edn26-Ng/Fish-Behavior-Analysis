@@ -66,7 +66,8 @@ Fish-Behavior-Analysis/
 │   │   └── record.py           ⚪ ribbon-camera recorder (picamera2); not in use since the switch to the USB stereo camera
 │   ├── Data_Pipeline/
 │   │   ├── source.py           🟡 frame sources (file, webcam; Pi placeholder)
-│   │   ├── preprocess.py       🟡 pass-through default (mask/crop/undistort need footage + calibration)
+│   │   ├── preprocess.py       🟢 tank mask (+ optional crop); undistort/CLAHE/denoise not yet
+│   │   ├── deglare.py          🟢 temporal de-glare: darkest pixel over 5 frames inside glare areas
 │   │   ├── detector.py         🟡 YOLO wrapper; stock COCO weights by default
 │   │   ├── tracker.py          🟡 tracking on every frame; stock BoT-SORT by default
 │   │   └── logger.py           ✅ per-frame CSV writer
