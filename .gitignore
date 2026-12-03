@@ -31,3 +31,6 @@ Thumbs.db
 
 # Calibration check images (regenerate with calibrate_stereo.py)
 *_check.jpg
+
+# CVAT label exports (backed up outside git)
+labels_export/
