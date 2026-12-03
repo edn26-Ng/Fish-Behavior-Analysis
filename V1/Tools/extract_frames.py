@@ -51,35 +51,61 @@ def extract(video: str, out_dir: Path, interval_s: float, eye: str, min_diff: fl
     pre = cfg.get("preprocess", {}) or {}
     dg = pre.get("deglare") or {}
     half = max(1, int(dg.get("window", 5))) // 2 if dg.get("enabled") else 0
-    saved, idx, last = 0, 0, None
-    win: list[tuple[int, np.ndarray]] = []  # consecutive eye frames around the next target
-    while True:
-        ok = cap.grab()
-        if not ok:
-            break
-        if (idx + half) % step <= 2 * half:  # within ±half frames of a target (idx % step == 0)
-            ok, frame = cap.retrieve()
-            if not ok:
-                break
-            if win and win[-1][0] != idx - 1:
-                win = []
-            win.append((idx, pick_eye(frame, eye)))
-            target = idx - half
-            if target >= 0 and target % step == 0:
-                centre = next((k for k, (i, _) in enumerate(win) if i == target), None)
-                if centre is not None:
-                    raw = deglare([w for _, w in win], centre, int(dg.get("v_min", 190)),
-                                  int(dg.get("s_max", 70))) if half else win[centre][1]
-                    img, _ = preprocess(raw, pre)
-                    sig = signature(img)
-                    if last is None or float(np.abs(sig - last).mean()) >= min_diff:
-                        cv2.imwrite(str(out_dir / f"{stem}_f{target:06d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
-                        last = sig
-                        saved += 1
-                win = []
-        idx += 1
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    saved = skipped = 0
+    last = None
+
+    def save(target: int, window: list[np.ndarray], centre: int) -> None:
+        nonlocal saved, last
+        raw = deglare(window, centre, int(dg.get("v_min", 190)), int(dg.get("s_max", 70))) if half else window[centre]
+        img, _ = preprocess(raw, pre)
+        sig = signature(img)
+        if last is None or float(np.abs(sig - last).mean()) >= min_diff:
+            cv2.imwrite(str(out_dir / f"{stem}_f{target:06d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+            last = sig
+            saved += 1
+
+    if total > 0:
+        # Seek straight to each target (fast for MJPG: every frame is a keyframe). Resumable:
+        # frames already in out_dir are skipped, so an interrupted run can simply be rerun.
+        for target in range(0, total, step):
+            done = out_dir / f"{stem}_f{target:06d}.jpg"
+            if done.exists():
+                last = signature(cv2.imread(str(done)))
+                skipped += 1
+                continue
+            first = max(0, target - half)
+            cap.set(cv2.CAP_PROP_POS_FRAMES, first)
+            window = []
+            for _ in range(target + half - first + 1):
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                window.append(pick_eye(frame, eye))
+            if len(window) > target - first:
+                save(target, window, target - first)
+        idx = total
+    else:
+        # No frame count (some raw streams): read sequentially.
+        idx = 0
+        win: list[tuple[int, np.ndarray]] = []
+        while cap.grab():
+            if (idx + half) % step <= 2 * half:  # within ±half frames of a target
+                ok, frame = cap.retrieve()
+                if not ok:
+                    break
+                if win and win[-1][0] != idx - 1:
+                    win = []
+                win.append((idx, pick_eye(frame, eye)))
+                target = idx - half
+                if target >= 0 and target % step == 0:
+                    centre = next((k for k, (i, _) in enumerate(win) if i == target), None)
+                    if centre is not None:
+                        save(target, [w for _, w in win], centre)
+                    win = []
+            idx += 1
     cap.release()
-    print(f"{Path(video).name}: {idx} frames read → {saved} saved")
+    print(f"{Path(video).name}: {idx} frames → {saved} saved" + (f", {skipped} already there" if skipped else ""))
     return saved
 
 
