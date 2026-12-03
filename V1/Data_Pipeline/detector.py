@@ -23,10 +23,12 @@ class YOLODetector:
         model_path: str = "yolov8n.pt",          # DEFAULT: stock COCO weights (no fish class). Replace with models/tilapia_v1.pt after fine-tuning.
         conf: float = 0.25,                      # DEFAULT: Ultralytics default. Tune on tank footage (glare/ripple false positives vs missed clumped fish).
         classes: list[int] | None = None,        # DEFAULT: all classes. Use [0] (person) for webcam tests; keep None for the 1-class tilapia model.
+        imgsz: int = 640,                        # DEFAULT: Ultralytics default. Must match the size the model was trained at (tilapia_v1: 1280).
     ) -> None:
         self.model = YOLO(model_path)
         self.conf = conf
         self.classes = classes
+        self.imgsz = imgsz
 
     def detect(self, image) -> list[dict]:
         """
@@ -37,6 +39,7 @@ class YOLODetector:
             image,
             conf=self.conf,
             classes=self.classes,
+            imgsz=self.imgsz,
             verbose=False,
         )[0]
 
@@ -62,4 +65,5 @@ def build_detector(cfg: dict) -> YOLODetector:
         model_path=cfg.get("model", "yolov8n.pt"),   # DEFAULT: fallback is stock COCO weights; set detector.model to tilapia weights in config.
         conf=cfg.get("conf", 0.25),                  # DEFAULT: untuned threshold; set detector.conf after evaluating on tank footage.
         classes=cfg.get("classes"),                  # DEFAULT: None = all classes.
+        imgsz=cfg.get("imgsz", 640),                 # DEFAULT: 640; set detector.imgsz to the training size.
     )

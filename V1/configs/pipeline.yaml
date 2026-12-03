@@ -1,25 +1,31 @@
+# Pipeline config for V1/Tools/track_video.py (and extract_frames.py --config).
+# Run from the repo root:
+#   python V1/Tools/track_video.py --config V1/configs/pipeline.yaml --video <recording.mkv>
+
 source:
   type: file                  # file | webcam | picamera2
-  path: recordings/clip1.mp4
-  fps_override: null          # e.g. 30 for raw Pi .h264
+  path: recordings/clip1.mkv  # usually overridden with --video
+  fps_override: null          # null = from <video>_ts.txt (record_usb.py) or file metadata
+  eye: left                   # left | right | full. USB stereo recordings are side-by-side → track the left eye
 
 preprocess:
-  undistort: false
-  calibration_file: null
+  undistort: false            # not implemented yet (needed for depth, not for detection)
+  calibration_file: V1/configs/stereo_calib.yaml
   tank_mask:
-    enabled: false
+    enabled: false            # set center/radius from a tank frame (left-eye pixels), then true
     center: null              # [cx, cy] in pixels
     radius: null              # pixels
-  crop_to_mask: false
+  crop_to_mask: false         # keep false: labels and tracking stay in full-frame coordinates
   clahe: false
   denoise: false
 
 detector:
-  model: yolov8n.pt           # later: models/tilapia_v1.pt
-  conf: 0.25
-  classes: null               # testing: [0] = person; null = all classes
+  model: models/tilapia_v1.pt # trained with V1/Training/train_detector_colab.ipynb (gitignored)
+  imgsz: 1280                 # must match training size
+  conf: 0.1                   # low on purpose: the tracker's 2nd pass uses weak boxes (track_low_thresh)
+  classes: null               # 1-class model (fish)
 
-tracker: configs/tracker_fish.yaml
+tracker: V1/configs/tracker_fish.yaml
 
 output:
   dir: runs/tracks

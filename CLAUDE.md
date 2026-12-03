@@ -78,11 +78,34 @@ Gets each eye's lens distortion, the baseline and the rectification needed for d
 - **Pi `git pull` after this file is committed:** if the Pi made its own copy, move it first (`mv V1/configs/stereo_calib.yaml ~/`), or pull fails on the untracked file.
 - **Gotchas:** calibration is **in air**; underwater depth needs a refraction correction (bucket test still to do). Recalibrate if the camera is dropped or anything on it changes. Uses OpenCV's rational distortion model (wide lenses). Verified on synthetic stereo video: recovered a 60.0 mm baseline exactly.
 
+## Fish tracking (`V1/Training/fish_tracking_colab.ipynb`) 🟡 built, needs labels
+**One Colab notebook does everything on a free GPU** (nothing installed on laptop or Pi). Repo is public → it clones `main`.
+- **Setup:** Drive folder `fish/videos/` ← each `…_stereo_segXXX.mkv` **+ its `_ts.txt`**. Colab: *Runtime → T4 GPU*. Run section **A** every session.
+- **B. Frames:** left eye every 3 s → `fish/frames_session1.zip` → Roboflow (Object Detection, class `fish`).
+  - Label **30 frames first**: every visible fish, tight box incl. tail, skip <½ visible. Export **YOLOv8 zip, no resize/augment** → `fish/roboflow.zip`.
+- **C. Train:** YOLOv8n, **imgsz 1280**, `flipud` (top-down) → `fish/models/tilapia_v1.pt`. Ready when recall + mAP50 ≳ 0.8.
+- **D. Pre-label** (`V1/Tools/prelabel.py`): model boxes the unlabeled frames → upload to the same Roboflow project, fix, re-export, retrain. Repeat.
+- **E. Track:** `track_video.py` → `track_report.py` → `replay.py` overlay (IDs + trails) → Drive `fish/tracks/`. `MAX_S = 60` for a quick test, `None` for full videos.
+- **Pass:** report verdict ✅ (typical track ≥ 10 s, extra long-lived IDs ≤ 25% of fish in view per minute, ≥ 80% of detections in tracks ≥ 1 s, ~0 impossible jumps) **and** the overlay shows fish keeping their ID through crossings.
+- **Then:** speed/accel (`features`), then stereo depth (needs rectification from `stereo_calib.yaml` + refraction correction).
+
+## Tracking pipeline (`V1/Tools/track_video.py`, config `V1/configs/pipeline.yaml`) 🟢
+- `python V1/Tools/track_video.py --config V1/configs/pipeline.yaml --video <rec.mkv> --out runs/tracks/x.csv [--max-seconds 60] [--model <pt>]`
+- **Stereo recordings:** `source.eye: left` crops the left half → CSV pixels are **left-eye** pixels. `replay.py --eye` must match.
+- **Timing:** `FileSource` reads `<video>_ts.txt` (record_usb.py) → real per-frame timestamps + fps; falls back to file fps.
+- **Detector:** `models/tilapia_v1.pt` (gitignored, copy from Drive `fish/models/`), `imgsz: 1280` must match training, `conf: 0.1` on purpose (tracker's 2nd pass uses weak boxes).
+- **Tracker (`tracker_fish.yaml`):** BoT-SORT, `gmc_method: none` (fixed camera), `track_buffer: 60` (2 s @ 30 fps), re-ID off. Tune **one setting at a time**, judged by `track_report.py`.
+- **Tank mask (`preprocess.tank_mask`):** circle, outside → black. Off until center/radius are read from a tank frame (left-eye px). Set it **before** the final labeling set; training and tracking must match. Keep `crop_to_mask: false`.
+- **`track_report.py --csv … --fish-count 75`:** fish/frame, unique IDs, IDs ≥ 1 s, extra IDs/min, typical track length (per detection, so junk 2-frame IDs don't hide good tracks), gaps, impossible jumps (> 1 box diagonal/frame) + verdict.
+- **`replay.py --video … --csv … --out x.mp4 --no-display`:** boxes, IDs, 30-frame trails; stops at the CSV's last frame.
+- **Verified** end to end on a synthetic stereo `.mkv` + `_ts.txt` (extract → train → prelabel → track → report → replay; CPU 12 fps at imgsz 640). Not yet on real fish.
+- **Gotchas:** needs `lap` (in `requirements.txt` + notebook). A weak early model makes many 2–5-frame junk IDs; drop tracks < 1 s before features. More labels fix this before tracker tuning does.
+
 ## Labeling frames (`V1/Tools/extract_frames.py`) 🟢
 Pulls spaced, non-duplicate frames from recordings for YOLO box labeling.
 - `python V1/Tools/extract_frames.py --video recordings/*fish*.mkv --out datasets/frames/session1 --interval 3`
 - Saves the **left eye** by default (`--eye right|full`); skips near-identical frames (`--min-diff`, default 2). ~20 min @ 3 s → ≤400 frames.
-- Runs frames through `Data_Pipeline.preprocess` (currently pass-through) so training matches inference; set the tank mask before extracting the final labeling set.
+- `--config V1/configs/pipeline.yaml` applies its `preprocess:` section (tank mask) so training matches tracking. FPS comes from the `_ts.txt` sidecar.
 - `datasets/` is gitignored.
 
 ## Ribbon-camera capture (`V1/Capture/record.py`) ⚪ not in use
@@ -102,7 +125,7 @@ Records on the Pi; all processing happens offline on a laptop.
 - **Defaults (`# DEFAULT:` in `capture.yaml`):** `cameras: [0]`, `fps: 30`, `exposure_us/analogue_gain: null`, `lens_position: 1.0`.
 - **Gotchas:** mp4 container timestamps come from ffmpeg's wall clock; for kinematics trust `_frames.csv`. Hardware-tested only against a mock so far; verify on the Pi.
 
-## Current task: webcam demo (validate pipeline before Pi/tank)
+## Webcam demo (original plan; superseded by the tank pipeline above)
 Modules must stay separate and swappable:
 
 | Module | Demo | Final |

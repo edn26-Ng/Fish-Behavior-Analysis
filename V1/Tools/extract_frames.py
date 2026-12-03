@@ -24,13 +24,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root → `import V1...`
 from V1.Data_Pipeline.preprocess import preprocess  # noqa: E402
-
-
-def pick_eye(img: np.ndarray, eye: str) -> np.ndarray:
-    if eye == "full":
-        return img
-    half = img.shape[1] // 2
-    return img[:, :half] if eye == "left" else img[:, half: 2 * half]
+from V1.Data_Pipeline.source import _read_ts_file, pick_eye  # noqa: E402
 
 
 def signature(img: np.ndarray) -> np.ndarray:
@@ -43,7 +37,14 @@ def extract(video: str, out_dir: Path, interval_s: float, eye: str, min_diff: fl
     cap = cv2.VideoCapture(video)
     if not cap.isOpened():
         raise SystemExit(f"Cannot open {video}")
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    vp = Path(video)
+    ts = _read_ts_file(vp.with_name(vp.stem + "_ts.txt"))  # record_usb.py sidecar = real fps
+    if ts and len(ts) > 1 and ts[-1] > ts[0]:
+        fps = (len(ts) - 1) / ((ts[-1] - ts[0]) / 1000)
+    else:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        if not fps or fps > 240:  # mkv timebase sometimes reported as fps
+            fps = 30.0
     step = max(1, round(interval_s * fps))
     stem = Path(video).stem
     saved, idx, last = 0, 0, None
@@ -55,7 +56,7 @@ def extract(video: str, out_dir: Path, interval_s: float, eye: str, min_diff: fl
             ok, frame = cap.retrieve()
             if not ok:
                 break
-            img, _ = preprocess(pick_eye(frame, eye), cfg)
+            img, _ = preprocess(pick_eye(frame, eye), cfg.get("preprocess", {}))
             sig = signature(img)
             if last is None or float(np.abs(sig - last).mean()) >= min_diff:
                 cv2.imwrite(str(out_dir / f"{stem}_f{idx:06d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
@@ -76,7 +77,7 @@ def main() -> None:
                     help="stereo half to save (default left); 'full' for non-stereo video")
     ap.add_argument("--min-diff", type=float, default=2.0,
                     help="skip frames whose thumbnail differs less than this (0-255 scale, default 2)")
-    ap.add_argument("--config", help="pipeline config for preprocessing (optional)")
+    ap.add_argument("--config", help="pipeline config (e.g. V1/configs/pipeline.yaml): applies its preprocess: section (tank mask)")
     args = ap.parse_args()
 
     cfg = {}

@@ -1,25 +1,25 @@
-# tracker_fish.yaml — skeleton copy of Ultralytics botsort.yaml
-# Tune one setting at a time once fish video is available.
-# See docs/code-environment-organization.md for per-setting notes.
+# tracker_fish.yaml — Ultralytics BoT-SORT settings for top-down tilapia (fixed camera, 30 fps).
+# Tune ONE setting at a time; judge with V1/Tools/track_report.py + replay.py.
 
 tracker_type: botsort         # botsort | bytetrack — compare both; keep fewer ID switches
 
-# Detection confidence thresholds
-track_high_thresh: 0.5        # confident detections used for direct matches; lower if clumped fish get dropped
-track_low_thresh: 0.1         # weak detections used in second-association pass (bytetrack only)
-new_track_thresh: 0.6         # minimum conf to open a new track ID; raise if glare/ripples spawn ghost IDs
+# Detection confidence thresholds (detector.conf in pipeline.yaml must be <= track_low_thresh)
+track_high_thresh: 0.3        # confident boxes matched first; lower if clumped fish get dropped
+track_low_thresh: 0.1         # weak boxes used in the second matching pass (keeps IDs through partial occlusion)
+new_track_thresh: 0.4         # minimum conf to open a new ID; raise if glare/ripples spawn ghost IDs
+fuse_score: true              # weight box overlap by confidence when matching
 
 # Track lifetime
-track_buffer: 30              # frames a lost fish is remembered before its ID is closed; scale with FPS
-                              # raise if fish pass under others and re-emerge
+track_buffer: 60              # frames a lost fish is remembered (60 = 2 s at 30 fps); raise if fish pass under others
 
 # Matching
-match_thresh: 0.8             # IoU threshold for box matching; fish turn fast so may need lowering
+match_thresh: 0.8             # matching cost cutoff (higher = looser); lower if IDs jump between neighbours
 
-# Camera-motion compensation
-# Camera is fixed — set to none; enabling sof/ecc/orb adds cost with no benefit
-gmc_method: none              # none | sof | ecc | orb
+# Camera-motion compensation: camera is fixed → off (saves time, avoids drift from moving fish)
+gmc_method: none
 
-# Appearance re-ID
-# Off until track_report.py proves ID switches corrupt the data
+# Appearance re-ID: off until track_report.py shows ID switches corrupt the data
 with_reid: false
+proximity_thresh: 0.5         # only used with re-ID
+appearance_thresh: 0.25       # only used with re-ID
+model: auto                   # re-ID model (only used with re-ID)
