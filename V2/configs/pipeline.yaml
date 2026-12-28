@@ -13,16 +13,15 @@ clean:                        # step 1: V2/pipeline/clean.py
     s_max: 70                 # ... and colour saturation at or below this
 
 background:                   # step 2: V2/pipeline/background.py
+  # The fish score comes from V2/configs/fish_model.json, trained by V2/tools/fish_labels.py --train.
+  # Train it again if the water, light or camera changes.
   path: runs/v2/empty_tank.png  # empty-tank picture; build_background.py writes it (not in git)
   match_brightness: true      # when building the picture, undo camera auto-exposure first
   floor_yellowness: 0.08      # search only where the empty tank is at least this yellow. Leaves out the
                               # net, the rim and steady glare, where fish can't be told apart
-  threshold: 0.6              # fish score (0-1) a pixel needs. Higher = fewer false fish, more missed
+  threshold: 0.7              # fish score (0-1) a pixel needs. Higher = fewer false fish, more missed
   open: 9                     # pixels. Removes specks, bubbles and spurs thinner than this. 0 = off
   min_area: 800               # pixels. Drops blobs smaller than this
-  # Fish score weights, fitted to hand-labelled frames by V2/tools/fish_labels.py --fit.
-  # Fit them again if the water, light or camera changes.
-  weights: [-1.372, 4.138, -1.908, 0.948, 1.832, -1.676, 3.369, 2.202, -1.955, 0.054]
 
 heatmap:                      # step 3: V2/pipeline/heatmap.py
   max_hole_px: 150            # fill holes up to this area; a hole inside a fish would look like an edge
