@@ -2,8 +2,6 @@
 # One section per step, in the order the steps run. Pixels are left-eye pixels.
 
 clean:                        # step 1: V2/pipeline/clean.py
-  channel: yellowness         # fish are less yellow than the floor and its shadows. gray = footage without
-                              # colour. Rebuild the empty-tank picture after changing anything in `clean`
   tank_mask:                  # copied from V1 (measured on Nov 23 footage); re-measure if the camera moves
     enabled: true
     center: [935, 520]        # [x, y]
@@ -16,13 +14,15 @@ clean:                        # step 1: V2/pipeline/clean.py
 
 background:                   # step 2: V2/pipeline/background.py
   path: runs/v2/empty_tank.png  # empty-tank picture; build_background.py writes it (not in git)
-  match_brightness: true      # undo camera auto-exposure and white balance before comparing
-  direction: below            # below = fish are less yellow than the floor. Use both with channel gray
-  blur: 9                     # pixels, odd. Smooths sensor noise. 0 = off
-  threshold: 22               # levels (0-255) a pixel must differ from the empty tank
-  open: 7                     # pixels. Removes specks and net lines thinner than this. 0 = off
-  close: 7                    # pixels. Fills gaps inside a fish narrower than this. 0 = off
-  min_area: 500               # pixels. Drops blobs smaller than this
+  match_brightness: true      # when building the picture, undo camera auto-exposure first
+  floor_yellowness: 0.08      # search only where the empty tank is at least this yellow. Leaves out the
+                              # net, the rim and steady glare, where fish can't be told apart
+  threshold: 0.6              # fish score (0-1) a pixel needs. Higher = fewer false fish, more missed
+  open: 9                     # pixels. Removes specks, bubbles and spurs thinner than this. 0 = off
+  min_area: 800               # pixels. Drops blobs smaller than this
+  # Fish score weights, fitted to hand-labelled frames by V2/tools/fish_labels.py --fit.
+  # Fit them again if the water, light or camera changes.
+  weights: [-1.372, 4.138, -1.908, 0.948, 1.832, -1.676, 3.369, 2.202, -1.955, 0.054]
 
 heatmap:                      # step 3: V2/pipeline/heatmap.py
   max_hole_px: 150            # fill holes up to this area; a hole inside a fish would look like an edge

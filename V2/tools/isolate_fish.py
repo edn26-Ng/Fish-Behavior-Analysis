@@ -110,10 +110,10 @@ def draw_overlay(image: np.ndarray, heat: np.ndarray, detections: list, label: s
 
 
 def load_background(path: Path, shape: tuple[int, int]) -> np.ndarray:
-    picture = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    picture = cv2.imread(str(path))
     if picture is None:
         raise SystemExit(f"No empty-tank picture at {path}. Run V2/tools/build_background.py first.")
-    if picture.shape != shape:
+    if picture.shape[:2] != shape:
         raise SystemExit(f"The empty-tank picture is {picture.shape[1]}x{picture.shape[0]} but the "
                          f"video frame is {shape[1]}x{shape[0]}. Build it again from this camera.")
     return picture
@@ -148,7 +148,7 @@ def run(video: Path, cfg: dict, max_seconds: float | None = None) -> tuple[Path,
 
             cleaned, tank_mask = clean.clean_frame(raw, cfg["clean"], window=neighbours)
             if empty_tank is None:
-                empty_tank = load_background(Path(cfg["background"]["path"]), cleaned.shape)
+                empty_tank = load_background(Path(cfg["background"]["path"]), cleaned.shape[:2])
             fg = background.subtract_background(cleaned, empty_tank, tank_mask, cfg["background"])
             heat = heatmap.make_heatmap(fg, cfg["heatmap"])
             detections = isolate.isolate_fish(fg, heat, cfg["isolate"])
