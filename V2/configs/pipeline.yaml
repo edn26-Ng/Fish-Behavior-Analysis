@@ -29,7 +29,7 @@ heatmap:                      # step 3: V2/pipeline/heatmap.py
   smooth_sigma: 2.0           # blur in pixels; higher = fewer false splits, but thin necks fade
 
 isolate:                      # step 4: V2/pipeline/isolate.py
-  fish_area_px: 2400          # PLACEHOLDER, not measured: area of one typical fish. Set from real footage
+  fish_area_px: 2000          # area of one typical fish: median of 26 clearly separate fish in the tank1 clip
   min_area_ratio: 0.3         # smaller than this x fish_area_px = noise or part of a fish
   split_ratio: 0.75           # split where heat falls below this x the dimmer peak; higher = more splits
   clump_area_ratio: 1.8       # larger than this x fish_area_px = clump
