@@ -7,7 +7,7 @@ moving the board through all 9 image zones, several distances and tilts. Then on
     python V1/Tools/calibrate_stereo.py --video 2026..._calib_stereo_seg000.mkv
     python V1/Tools/calibrate_stereo.py --video calib.mkv --square-mm 25.2   # measured square size
 
-Board: docs/calibration/checkerboard_letter_25mm.pdf → 10x7 squares = 9x6 inner corners.
+Board: calibration/checkerboard_letter_25mm.pdf → 10x7 squares = 9x6 inner corners.
 
 Writes (default V1/configs/stereo_calib.yaml):
   per-eye camera matrix + distortion, R/T between eyes, rectification (R1 R2 P1 P2 Q),
