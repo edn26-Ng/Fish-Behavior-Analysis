@@ -29,12 +29,14 @@ heatmap:                      # step 3: V2/pipeline/heatmap.py
   smooth_sigma: 2.0           # blur in pixels; higher = fewer false splits, but thin necks fade
 
 isolate:                      # step 4: V2/pipeline/isolate.py
-  fish_area_px: 2000          # area of one typical fish: median of 26 clearly separate fish in the tank1 clip
-  min_area_ratio: 0.3         # smaller than this x fish_area_px = noise or part of a fish
-  split_ratio: 0.75           # split where heat falls below this x the dimmer peak; higher = more splits
-  clump_area_ratio: 1.8       # larger than this x fish_area_px = clump
+  fish_area_px: 2200          # area of one typical fish, judged by eye on the tank1 clip
+  min_area_ratio: 0.3         # blob smaller than this x fish_area_px = noise
+  min_part_ratio: 0.4         # split part smaller than this x fish_area_px = piece of a fish, joined back
+  split_ratio: 0.85           # split where heat falls below this x the dimmer peak; higher = more splits
+  whole_solidity: 0.7         # undo a split if both halves together are fish-sized and this solid
+  clump_area_ratio: 1.7       # larger than this x fish_area_px = clump
   ragged_area_ratio: 1.3      # larger than this and ragged (next line) = clump
-  min_solidity: 0.8           # area / convex hull area; lower = more ragged
+  min_solidity: 0.6           # area / convex hull area; lower = more ragged
   max_fish_per_blob: 8        # blobs larger than this many fish are flagged whole, not split
 
 output:
