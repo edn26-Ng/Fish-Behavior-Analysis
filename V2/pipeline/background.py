@@ -7,6 +7,11 @@ Not run on its own. Make the picture with V2/tools/build_background.py, then fro
 
 The picture is fixed: one that kept updating would slowly absorb resting fish. It is the median
 of many frames, so a fish that stays in one place for over half of them ends up in the picture.
+
+Each pixel is compared with the empty tank in three ways: yellowness, brightness and redness.
+Together they separate fish from shadows, which are dark but as yellow as the floor. The three
+become one fish score from 0 to 1, with weights fitted to hand-labelled frames by
+V2/tools/fish_labels.py. Fit them again if the water, light or camera changes.
 """
 
 from __future__ import annotations
@@ -17,13 +22,14 @@ import cv2
 import numpy as np
 
 DEFAULTS = {
-    "match_brightness": True,  # undo camera auto-exposure and white balance before comparing
-    "direction": "below",      # below = fish are less yellow than the floor. both = use with clean.channel gray
-    "blur": 9,                 # px, odd. Smooths sensor and compression noise. 0 = off
-    "threshold": 22,           # levels (0-255) a pixel must differ from the empty tank
-    "open": 7,                 # px. Removes specks and net lines thinner than this. 0 = off
-    "close": 7,                # px. Fills gaps inside a fish narrower than this. 0 = off
-    "min_area": 500,           # px. Drops blobs smaller than this
+    "match_brightness": True,  # when building the picture, undo camera auto-exposure first
+    "floor_yellowness": 0.08,  # search only where the empty tank is at least this yellow. Leaves out the
+                               # net, the rim and steady glare, where fish can't be told apart
+    "threshold": 0.6,          # fish score (0-1) a pixel needs. Higher = fewer false fish, more missed
+    "open": 9,                 # px. Removes specks, bubbles and spurs thinner than this. 0 = off
+    "min_area": 800,           # px. Drops blobs smaller than this
+    # Fish score weights, in the order of score_terms().
+    "weights": [-1.372, 4.138, -1.908, 0.948, 1.832, -1.676, 3.369, 2.202, -1.955, 0.054],
 }
 
 
@@ -32,18 +38,16 @@ def settings(cfg: dict | None) -> dict:
     return {**DEFAULTS, **(cfg or {})}
 
 
-def brightness_gain(frame: np.ndarray, reference: np.ndarray, mask: np.ndarray | None = None) -> float:
-    """How many times higher `frame` is than `reference`. The median ignores fish and glare."""
+def brightness_gain(frame: np.ndarray, reference: np.ndarray) -> float:
+    """How many times brighter `frame` is than `reference`. The median ignores fish and glare."""
     usable = (reference > 20) & (reference < 235) & (frame > 0) & (frame < 250)
-    if mask is not None:
-        usable &= mask > 0
     if not usable.any():
         return 1.0
     return float(np.median(frame[usable].astype(np.float32) / reference[usable]))
 
 
-def _match(frame: np.ndarray, reference: np.ndarray, mask: np.ndarray | None = None) -> np.ndarray:
-    return cv2.convertScaleAbs(frame, alpha=1.0 / brightness_gain(frame, reference, mask))
+def _match(frame: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    return cv2.convertScaleAbs(frame, alpha=1.0 / brightness_gain(frame, reference))
 
 
 def _median(frames: np.ndarray) -> np.ndarray:
@@ -55,7 +59,7 @@ def _median(frames: np.ndarray) -> np.ndarray:
 
 
 def build_background(cleaned_frames: Iterable[np.ndarray], cfg: dict | None = None) -> np.ndarray:
-    """Median of cleaned frames spread over a recording. Returns uint8 HxW."""
+    """Median of cleaned frames spread over a recording. Returns uint8, the same shape as a frame."""
     frames = np.stack(list(cleaned_frames))
     background = _median(frames)
     if settings(cfg)["match_brightness"]:
@@ -66,35 +70,61 @@ def build_background(cleaned_frames: Iterable[np.ndarray], cfg: dict | None = No
     return background
 
 
-def _disc(size: int) -> np.ndarray:
-    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+def _colour(bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Yellowness, redness (both as a share of brightness, so shadows barely change them), brightness."""
+    blue, green, red = cv2.split(cv2.GaussianBlur(bgr, (0, 0), 2.2).astype(np.float32))
+    total = blue + green + red + 15  # 15 keeps near-black pixels from giving wild values
+    return ((green + red) / 2 - blue) / total, (red - green) / total, total
+
+
+def compare(cleaned: np.ndarray, background: np.ndarray, tank_mask: np.ndarray,
+            floor_yellowness: float) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Compare a cleaned frame with the empty tank. Returns (floor, difference): the bool HxW area that
+    is searched, and float32 Nx3 (less yellow, brighter, redder) for each floor pixel.
+    """
+    empty_yellow, empty_red, empty_bright = _colour(background)
+    floor = (empty_yellow >= floor_yellowness) & (tank_mask > 0)
+    yellow, red, bright = _colour(cleaned)
+    difference = np.stack([empty_yellow[floor] - yellow[floor],
+                           np.log(bright[floor] / empty_bright[floor]),
+                           red[floor] - empty_red[floor]], axis=1)
+    if len(difference):
+        # Most of the floor is empty, so its median change is the camera's exposure and white balance.
+        difference -= np.median(difference, axis=0)
+    return floor, difference
+
+
+def score_terms(difference: np.ndarray) -> np.ndarray:
+    """Nx10: 1, y, b, r, y*y, y*b, y*r, b*b, b*r, r*r. Squares let both pale and dark pixels count."""
+    y, b, r = difference[:, 0] * 5, difference[:, 1], difference[:, 2] * 5  # similar ranges
+    return np.stack([np.ones_like(y), y, b, r, y * y, y * b, y * r, b * b, b * r, r * r], axis=1)
+
+
+def _tank_box(tank_mask: np.ndarray) -> tuple[slice, slice]:
+    x, y, width, height = cv2.boundingRect(tank_mask)
+    return slice(y, y + height), slice(x, x + width)
 
 
 def subtract_background(cleaned: np.ndarray, background: np.ndarray, tank_mask: np.ndarray,
                         cfg: dict | None = None) -> np.ndarray:
-    """Mask (uint8, 0 or 255) of pixels that differ from the empty tank."""
-    if cleaned.shape != background.shape:
-        raise ValueError(f"Frame is {cleaned.shape} but the empty-tank picture is {background.shape}. "
-                         "Build the picture from the same camera and eye.")
+    """Mask (uint8 HxW, 0 or 255) of fish: floor pixels whose colour differs from the empty tank."""
+    if cleaned.ndim != 3 or cleaned.shape != background.shape:
+        raise ValueError(f"Frame is {cleaned.shape} but the empty-tank picture is {background.shape}. Both "
+                         "must be colour. Build the picture from the same camera and eye.")
     s = settings(cfg)
-    if s["match_brightness"]:
-        cleaned = _match(cleaned, background, tank_mask)
-    if s["blur"]:
-        size = (int(s["blur"]), int(s["blur"]))
-        cleaned, background = cv2.GaussianBlur(cleaned, size, 0), cv2.GaussianBlur(background, size, 0)
-    if s["direction"] == "below":
-        difference = cv2.subtract(background, cleaned)  # stops at 0, so higher pixels don't count
-    elif s["direction"] == "both":
-        difference = cv2.absdiff(cleaned, background)
-    else:
-        raise ValueError(f"background.direction must be below or both, not {s['direction']!r}")
-    found = (difference > s["threshold"]).astype(np.uint8) * 255
-    found = cv2.bitwise_and(found, tank_mask)
+    found = np.zeros(tank_mask.shape, np.uint8)
+    box = _tank_box(tank_mask)  # only the tank, for speed
+    floor, difference = compare(cleaned[box], background[box], tank_mask[box], s["floor_yellowness"])
+    score = np.zeros(floor.shape, np.float32)
+    score[floor] = 1 / (1 + np.exp(-score_terms(difference) @ np.asarray(s["weights"], np.float32)))
+    fish = ((cv2.GaussianBlur(score, (5, 5), 0) > s["threshold"]) & floor).astype(np.uint8) * 255
     if s["open"]:
-        found = cv2.morphologyEx(found, cv2.MORPH_OPEN, _disc(int(s["open"])))
-    if s["close"]:
-        found = cv2.morphologyEx(found, cv2.MORPH_CLOSE, _disc(int(s["close"])))
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(found, connectivity=8)
+        size = int(s["open"])
+        disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        fish = cv2.morphologyEx(fish, cv2.MORPH_OPEN, disc)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(fish, connectivity=8)
     keep = stats[:, cv2.CC_STAT_AREA] >= s["min_area"]
     keep[0] = False  # label 0 is everything that isn't fish
-    return cv2.bitwise_and(keep[labels].astype(np.uint8) * 255, tank_mask)
+    found[box] = keep[labels].astype(np.uint8) * 255
+    return found
