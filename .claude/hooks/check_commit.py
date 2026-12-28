@@ -18,7 +18,19 @@ import re
 import shlex
 import sys
 
-TYPES = ("feat", "fix", "docs", "refactor", "test", "chore")
+TYPES = (
+    "feat",      # adds something new
+    "fix",       # repairs something broken
+    "docs",      # changes only documentation
+    "refactor",  # reorganizes code without changing what it does
+    "test",      # adds or changes tests
+    "chore",     # upkeep that doesn't change how the code works
+    "perf",      # makes the code faster
+    "style",     # changes only formatting
+    "build",     # changes how the project is installed or its packages
+    "ci",        # changes automatic checks that run on GitHub
+    "revert",    # undoes an earlier commit
+)
 MAX_LENGTH = 72  # characters in the first line
 
 FORMAT = re.compile(rf"^({'|'.join(TYPES)})(\([a-z0-9._/-]+\))?!?: \S")
