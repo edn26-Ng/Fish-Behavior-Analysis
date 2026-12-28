@@ -18,9 +18,18 @@ clean:                        # step 1: V2/pipeline/clean.py
 background:                   # step 2: V2/pipeline/background.py
   path: runs/v2/background.png  # empty-tank picture made by build_background.py (not in git)
 
-heatmap: {}                   # step 3: V2/pipeline/heatmap.py
+heatmap:                      # step 3: V2/pipeline/heatmap.py
+  max_hole_px: 150            # fill holes up to this area; a hole inside a fish would look like an edge
+  smooth_sigma: 2.0           # blur in pixels; higher = fewer false splits, but thin necks fade
 
-isolate: {}                   # step 4: V2/pipeline/isolate.py
+isolate:                      # step 4: V2/pipeline/isolate.py
+  fish_area_px: 2400          # PLACEHOLDER, not measured: area of one typical fish. Set from real footage
+  min_area_ratio: 0.3         # smaller than this x fish_area_px = noise or part of a fish
+  split_ratio: 0.75           # split where heat falls below this x the dimmer peak; higher = more splits
+  clump_area_ratio: 1.8       # larger than this x fish_area_px = clump
+  ragged_area_ratio: 1.3      # larger than this and ragged (next line) = clump
+  min_solidity: 0.8           # area / convex hull area; lower = more ragged
+  max_fish_per_blob: 8        # blobs larger than this many fish are flagged whole, not split
 
 output:
   dir: runs/v2                # one CSV and one overlay video per recording (not in git)
