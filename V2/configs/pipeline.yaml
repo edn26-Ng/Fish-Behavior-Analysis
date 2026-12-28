@@ -1,0 +1,29 @@
+# Settings for the V2 fish isolation pipeline (V2/tools/isolate_fish.py and build_background.py).
+# One section per step, in the order the steps run. Pixels are left-eye pixels.
+
+source:
+  eye: left                   # recordings are side by side; V2 uses the left eye only
+
+clean:                        # step 1: V2/pipeline/clean.py
+  tank_mask:                  # copied from V1 (measured on Nov 23 footage); re-measure if the camera moves
+    enabled: true
+    center: [935, 520]        # [x, y]
+    radius: 500               # covers the water, leaves out the rim and floor
+  deglare:                    # copied from V1
+    enabled: true
+    window: 5                 # frames looked at together: this one, 2 before and 2 after
+    v_min: 190                # glare = brightness at or above this ...
+    s_max: 70                 # ... and colour saturation at or below this
+
+background:                   # step 2: V2/pipeline/background.py
+  path: runs/v2/background.png  # empty-tank picture made by build_background.py (not in git)
+
+heatmap: {}                   # step 3: V2/pipeline/heatmap.py
+
+isolate: {}                   # step 4: V2/pipeline/isolate.py
+
+output:
+  dir: runs/v2                # one CSV and one overlay video per recording (not in git)
+  overlay: true               # false = CSV only, which is faster
+  overlay_scale: 0.5          # size of the overlay video compared with the left-eye picture
+  show_heatmap: true          # tint the overlay with the heat map
