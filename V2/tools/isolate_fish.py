@@ -56,14 +56,13 @@ def measure_fps(cap: cv2.VideoCapture, times: list[float] | None) -> float:
     return fps
 
 
-def read_frames(cap: cv2.VideoCapture, eye: str) -> Iterator[np.ndarray]:
-    """Frames one by one. The recording is side by side: left half = left eye."""
+def read_frames(cap: cv2.VideoCapture) -> Iterator[np.ndarray]:
+    """Left-eye frames one by one."""
     while True:
         ok, frame = cap.read()
         if not ok:
             return
-        half = frame.shape[1] // 2
-        yield {"left": frame[:, :half], "right": frame[:, half:2 * half], "full": frame}[eye]
+        yield clean.left_eye(frame)
 
 
 def with_neighbours(frames: Iterable[np.ndarray], size: int) -> Iterator[tuple[np.ndarray, list]]:
@@ -134,7 +133,7 @@ def run(video: Path, cfg: dict, max_seconds: float | None = None) -> tuple[Path,
     overlay_path = out_dir / f"{video.stem}_overlay.mp4" if out_cfg.get("overlay", True) else None
 
     window = int(cfg["clean"]["deglare"]["window"]) if cfg["clean"]["deglare"]["enabled"] else 1
-    frames = with_neighbours(read_frames(cap, cfg["source"]["eye"]), window)
+    frames = with_neighbours(read_frames(cap), window)
     empty_tank, writer = None, None
     count = fish_total = clump_total = 0
     start = time.perf_counter()
@@ -147,10 +146,10 @@ def run(video: Path, cfg: dict, max_seconds: float | None = None) -> tuple[Path,
             if max_seconds is not None and seconds > max_seconds:
                 break
 
-            gray, tank_mask = clean.clean_frame(raw, cfg["clean"], window=neighbours)
+            cleaned, tank_mask = clean.clean_frame(raw, cfg["clean"], window=neighbours)
             if empty_tank is None:
-                empty_tank = load_background(Path(cfg["background"]["path"]), gray.shape)
-            fg = background.subtract_background(gray, empty_tank, tank_mask, cfg["background"])
+                empty_tank = load_background(Path(cfg["background"]["path"]), cleaned.shape)
+            fg = background.subtract_background(cleaned, empty_tank, tank_mask, cfg["background"])
             heat = heatmap.make_heatmap(fg, cfg["heatmap"])
             detections = isolate.isolate_fish(fg, heat, cfg["isolate"])
 
