@@ -6,7 +6,7 @@ Run from the repo root, once per camera position. Longer recordings give a clean
     python V2/tools/build_background.py --video <file> --out runs/background/tank1.png --frames 100
 
 Expects side-by-side stereo video and uses the left eye. Settings come from the `clean` and
-`background` sections of V2/configs/pipeline.yaml, or the defaults in V2/pipeline if it is missing.
+`background` sections of V2/configs/filter_settings, or the defaults in V2/pipeline if it is missing.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for `import V2...`
 from V2.pipeline import background, clean  # noqa: E402
 
-DEFAULT_CONFIG = Path("V2/configs/pipeline.yaml")
+DEFAULT_CONFIG = Path("V2/configs/filter_settings")
 DEFAULT_OUT = "runs/background/empty_tank.png"
 
 

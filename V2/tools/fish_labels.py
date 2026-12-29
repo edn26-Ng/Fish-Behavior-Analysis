@@ -8,7 +8,7 @@ Run from the repo root:
 A label is a line along a fish's body, in left-eye pixels. Kinds: fish = clearly a fish, unsure = could
 be a fish or a shadow (not scored), shadow, other = not a fish. Labels file:
     {"frames": [{"frame": 77, "set": "tuning", "fish": [[[x, y], [x, y]], ...], "unsure": [...], ...}]}
-Frames in the "held-out" set are never used for training. Settings come from V2/configs/pipeline.yaml.
+Frames in the "held-out" set are never used for training. Settings come from V2/configs/filter_settings.
 """
 
 from __future__ import annotations

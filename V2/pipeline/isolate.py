@@ -16,7 +16,7 @@ clump, or as one fish if they overlap almost completely.
 
 How to run: not a program. From the repo root:
     from V2.pipeline import isolate
-    detections = isolate.isolate_fish(fg_mask, heat, cfg)   # cfg = `isolate:` in pipeline.yaml
+    detections = isolate.isolate_fish(fg_mask, heat, cfg)   # cfg = `isolate:` in filter_settings
 """
 
 from __future__ import annotations

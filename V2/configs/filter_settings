@@ -1,4 +1,4 @@
-# Settings for the V2 fish isolation pipeline (V2/tools/isolate_fish.py and build_background.py).
+# Settings for the V2 fish isolation pipeline (V2/tools/run_pipeline and build_background.py).
 # One section per step, in the order the steps run. Pixels are left-eye pixels.
 
 clean:                        # step 1: V2/pipeline/clean.py

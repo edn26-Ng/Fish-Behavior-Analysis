@@ -1,7 +1,7 @@
 """
 Step 1: clean a raw left-eye frame. Reduces glare and blacks out everything outside the tank.
 
-Not run on its own. Used by V2/tools/build_background.py and V2/tools/isolate_fish.py, from the repo root:
+Not run on its own. Used by V2/tools/build_background.py and V2/tools/run_pipeline, from the repo root:
     from V2.pipeline import clean
     cleaned, tank_mask = clean.clean_frame(raw_bgr, cfg, window)
 

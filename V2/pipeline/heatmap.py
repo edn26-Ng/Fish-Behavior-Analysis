@@ -10,7 +10,7 @@ bright as a wide one, but brightness can't be compared between blobs.
 
 How to run: not a program. From the repo root:
     from V2.pipeline import heatmap
-    heat = heatmap.make_heatmap(fg_mask, cfg)     # cfg = the `heatmap:` section of pipeline.yaml
+    heat = heatmap.make_heatmap(fg_mask, cfg)     # cfg = the `heatmap:` section of filter_settings
 """
 
 from __future__ import annotations
