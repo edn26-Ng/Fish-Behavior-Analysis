@@ -8,10 +8,16 @@ split touching fish. Saves two files in output.dir (settings: V2/configs/pipelin
   <video>_overlay.mp4   the video with the results drawn on it.
                         Green outline = one fish. Red box = clump too dense to split.
 
+With --views it also saves two full-size videos for checking the steps by eye:
+  <video>_blackout.mp4  the original colours where step 2 found fish, black everywhere else.
+  <video>_heatmap.mp4   the heat map from step 3 drawn over the original video. Red = middle of a
+                        fish, blue = its edge. Each shape has its own red peak.
+
 Run from the repo root, after V2/tools/build_background.py has made the empty-tank picture:
     python V2/tools/isolate_fish.py --video <recording.mkv>
     ... --max-seconds 60      # quick test on the first minute
-    ... --no-overlay          # CSV only
+    ... --no-overlay          # skip the overlay video
+    ... --views               # also save the blackout and heat map videos
 """
 
 from __future__ import annotations
@@ -86,6 +92,23 @@ def with_neighbours(frames: Iterable[np.ndarray], size: int) -> Iterator[tuple[n
             at -= 1
 
 
+def draw_heat(image: np.ndarray, heat: np.ndarray, strength: float) -> np.ndarray:
+    """The image with the heat map in colour on top. Pixels with no heat stay as they are."""
+    tint = cv2.applyColorMap((heat * 255).astype(np.uint8), cv2.COLORMAP_TURBO)
+    mixed = cv2.addWeighted(image, 1 - strength, tint, strength, 0)
+    return np.where((heat > 0.05)[..., None], mixed, image)
+
+
+def save_frame(writers: dict[Path, cv2.VideoWriter], path: Path, picture: np.ndarray, fps: float) -> None:
+    """Add a picture to the video at `path`. The first picture opens the video and sets its size."""
+    if path not in writers:
+        codec = cv2.VideoWriter_fourcc(*"mp4v")
+        writers[path] = cv2.VideoWriter(str(path), codec, fps, picture.shape[1::-1])
+        if not writers[path].isOpened():
+            raise SystemExit(f"Cannot write the video: {path}")
+    writers[path].write(picture)
+
+
 def draw_overlay(image: np.ndarray, heat: np.ndarray, detections: list, label: str,
                  cfg: dict) -> np.ndarray:
     scale = float(cfg.get("overlay_scale", 0.5))
@@ -93,10 +116,7 @@ def draw_overlay(image: np.ndarray, heat: np.ndarray, detections: list, label: s
     size = tuple(int(n * scale) // 2 * 2 for n in (image.shape[1], image.shape[0]))
     out = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
     if cfg.get("show_heatmap", True):
-        small = cv2.resize(heat, size, interpolation=cv2.INTER_AREA)
-        tint = cv2.applyColorMap((small * 255).astype(np.uint8), cv2.COLORMAP_JET)
-        hot = small > 0.05
-        out[hot] = cv2.addWeighted(out, 0.6, tint, 0.4, 0)[hot]
+        out = draw_heat(out, cv2.resize(heat, size, interpolation=cv2.INTER_AREA), 0.4)
     for n, det in enumerate(detections, start=1):
         color = CLUMP_COLOR if det.is_clump else FISH_COLOR
         cv2.polylines(out, [np.int32(np.asarray(det.outline) * scale)], True, color, 1, cv2.LINE_AA)
@@ -119,7 +139,7 @@ def load_background(path: Path, shape: tuple[int, int]) -> np.ndarray:
     return picture
 
 
-def run(video: Path, cfg: dict, max_seconds: float | None = None) -> tuple[Path, Path | None]:
+def run(video: Path, cfg: dict, max_seconds: float | None = None, views: bool = False) -> None:
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise SystemExit(f"Cannot open video: {video}")
@@ -134,7 +154,8 @@ def run(video: Path, cfg: dict, max_seconds: float | None = None) -> tuple[Path,
 
     window = int(cfg["clean"]["deglare"]["window"]) if cfg["clean"]["deglare"]["enabled"] else 1
     frames = with_neighbours(read_frames(cap), window)
-    empty_tank, writer = None, None
+    empty_tank = None
+    writers: dict[Path, cv2.VideoWriter] = {}
     count = fish_total = clump_total = 0
     start = time.perf_counter()
 
@@ -165,12 +186,11 @@ def run(video: Path, cfg: dict, max_seconds: float | None = None) -> tuple[Path,
             if overlay_path:
                 label = f"frame {index}  {seconds:.2f}s  fish {fish}  clumps {clumps}"
                 picture = draw_overlay(raw, heat, detections, label, out_cfg)
-                if writer is None:
-                    codec = cv2.VideoWriter_fourcc(*"mp4v")
-                    writer = cv2.VideoWriter(str(overlay_path), codec, fps, picture.shape[1::-1])
-                    if not writer.isOpened():
-                        raise SystemExit(f"Cannot write the overlay video: {overlay_path}")
-                writer.write(picture)
+                save_frame(writers, overlay_path, picture, fps)
+            if views:
+                fish_only = cv2.bitwise_and(raw, raw, mask=fg)
+                save_frame(writers, out_dir / f"{video.stem}_blackout.mp4", fish_only, fps)
+                save_frame(writers, out_dir / f"{video.stem}_heatmap.mp4", draw_heat(raw, heat, 0.65), fps)
 
             count += 1
             fish_total += fish
@@ -179,16 +199,14 @@ def run(video: Path, cfg: dict, max_seconds: float | None = None) -> tuple[Path,
                 print(f"  frame {count}  {count / (time.perf_counter() - start):.1f} fps")
 
     cap.release()
-    if writer is not None:
+    for writer in writers.values():
         writer.release()
     if not count:
         raise SystemExit(f"No frames could be read from {video}")
     print(f"{count} frames in {time.perf_counter() - start:.1f}s. Per frame on average: "
           f"{fish_total / count:.1f} single fish, {clump_total / count:.1f} clumps.")
-    print(f"CSV:     {csv_path}")
-    if overlay_path:
-        print(f"Overlay: {overlay_path}")
-    return csv_path, overlay_path
+    for path in (csv_path, *writers):
+        print(f"Saved {path}")
 
 
 def main() -> None:
@@ -197,7 +215,8 @@ def main() -> None:
     parser.add_argument("--config", default="V2/configs/pipeline.yaml", type=Path)
     parser.add_argument("--background", default=None, help="Use this empty-tank picture instead")
     parser.add_argument("--max-seconds", type=float, default=None, help="Stop after this much video")
-    parser.add_argument("--no-overlay", action="store_true", help="Save the CSV only")
+    parser.add_argument("--no-overlay", action="store_true", help="Skip the overlay video")
+    parser.add_argument("--views", action="store_true", help="Also save the blackout and heat map videos")
     args = parser.parse_args()
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
@@ -205,7 +224,7 @@ def main() -> None:
         cfg["background"]["path"] = args.background
     if args.no_overlay:
         cfg["output"]["overlay"] = False
-    run(args.video, cfg, args.max_seconds)
+    run(args.video, cfg, args.max_seconds, args.views)
 
 
 if __name__ == "__main__":
