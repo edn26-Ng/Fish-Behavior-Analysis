@@ -1,13 +1,7 @@
 """
-Step 1: clean a raw left-eye frame. Reduces glare and blacks out everything outside the tank.
-
-Not run on its own. Used by V2/tools/build_background.py and V2/tools/run_pipeline, from the repo root:
-    from V2.pipeline import clean
-    cleaned, tank_mask = clean.clean_frame(raw_bgr, cfg, window)
-
-Glare flickers from frame to frame and fish don't, so inside glare each pixel takes its darkest
-value over a few neighbouring frames. White water that never flickers stays white.
-The glare method and the default settings are copied from V1 (deglare.py, preprocess.py, pipeline.yaml).
+Crops to the left eye
+Reduces glare by replacing all colorless pixels with the darkest version across 5 neighboring frames
+Blacks out everything outside the tank rim
 """
 
 from __future__ import annotations
