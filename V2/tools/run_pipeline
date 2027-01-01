@@ -10,8 +10,8 @@ split touching fish. Saves two files in output.dir (settings: V2/configs/filter_
 
 With --views it also saves two full-size videos for checking the steps by eye:
   <video>_blackout.mp4  the original colours where step 2 found fish, black everywhere else.
-  <video>_heatmap.mp4   the heat map from step 3 drawn over the original video. Red = middle of a
-                        fish, blue = its edge. Each shape has its own red peak.
+  <video>_heatmap.mp4   the heat map from step 3 drawn over the blackout picture. Red = middle of
+                        a fish, blue = its edge. Each shape has its own red peak.
 
 Run from the repo root, after V2/tools/build_background.py has made the empty-tank picture:
     python V2/tools/run_pipeline --video <recording.mkv>
@@ -190,7 +190,7 @@ def run(video: Path, cfg: dict, max_seconds: float | None = None, views: bool = 
             if views:
                 fish_only = cv2.bitwise_and(raw, raw, mask=fg)
                 save_frame(writers, out_dir / f"{video.stem}_blackout.mp4", fish_only, fps)
-                save_frame(writers, out_dir / f"{video.stem}_heatmap.mp4", draw_heat(raw, heat, 0.65), fps)
+                save_frame(writers, out_dir / f"{video.stem}_heatmap.mp4", draw_heat(fish_only, heat, 0.65), fps)
 
             count += 1
             fish_total += fish
