@@ -13,11 +13,17 @@ With --views it also saves two full-size videos for checking the steps by eye:
   <video>_heatmap.mp4   the heat map from step 3 drawn over the blackout picture. Red = middle of
                         a fish, blue = its edge. Each shape has its own red peak.
 
+With --save-frames N it saves pictures instead, one per second of video, and no CSV or videos.
+Both folders get the same N moments, so they can be compared side by side:
+  background subtraction/<video>_frame<number>.png   the blackout picture
+  heatmapping/<video>_frame<number>.png              the heat map over the blackout picture
+
 Run from the repo root, after V2/tools/build_background.py has made the empty-tank picture:
     python V2/tools/run_pipeline --video <recording.mkv>
     ... --max-seconds 60      # quick test on the first minute
     ... --no-overlay          # skip the overlay video
     ... --views               # also save the blackout and heat map videos
+    ... --save-frames 10      # only save 10 pictures of each step, one per second
 """
 
 from __future__ import annotations
@@ -139,6 +145,45 @@ def load_background(path: Path, shape: tuple[int, int]) -> np.ndarray:
     return picture
 
 
+def save_picture(path: Path, picture: np.ndarray) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(path), picture):
+        raise SystemExit(f"Cannot write the picture: {path}")
+    print(f"Saved {path}")
+
+
+def save_frames(video: Path, cfg: dict, wanted: int) -> None:
+    """Save `wanted` blackout and heat map pictures, one per second. Other frames are only read."""
+    cap = cv2.VideoCapture(str(video))
+    if not cap.isOpened():
+        raise SystemExit(f"Cannot open video: {video}")
+    times = read_timestamps(video)
+    fps = measure_fps(cap, times)
+    window = int(cfg["clean"]["deglare"]["window"]) if cfg["clean"]["deglare"]["enabled"] else 1
+    out_dir = Path(cfg["output"]["dir"])
+    empty_tank = None
+    saved = 0
+    for index, (raw, neighbours) in enumerate(with_neighbours(read_frames(cap), window)):
+        seconds = (times[index] - times[0]) / 1000 if times and index < len(times) else index / fps
+        if seconds < saved:
+            continue
+        cleaned, tank_mask = apply_filters.clean_frame(raw, cfg["clean"], window=neighbours)
+        if empty_tank is None:
+            empty_tank = load_background(Path(cfg["background"]["path"]), cleaned.shape[:2])
+        fg = background_subtraction.subtract_background(cleaned, empty_tank, tank_mask, cfg["background"])
+        heat = heatmap.make_heatmap(fg, cfg["heatmap"])
+        fish_only = cv2.bitwise_and(raw, raw, mask=fg)
+        name = f"{video.stem}_frame{index:05d}.png"
+        save_picture(out_dir / "background subtraction" / name, fish_only)
+        save_picture(out_dir / "heatmapping" / name, draw_heat(fish_only, heat, 0.65))
+        saved += 1
+        if saved == wanted:
+            break
+    cap.release()
+    if saved < wanted:
+        raise SystemExit(f"The video ended after {saved} of {wanted} frames.")
+
+
 def run(video: Path, cfg: dict, max_seconds: float | None = None, views: bool = False) -> None:
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
@@ -217,14 +262,21 @@ def main() -> None:
     parser.add_argument("--max-seconds", type=float, default=None, help="Stop after this much video")
     parser.add_argument("--no-overlay", action="store_true", help="Skip the overlay video")
     parser.add_argument("--views", action="store_true", help="Also save the blackout and heat map videos")
+    parser.add_argument("--save-frames", type=int, default=None, metavar="N",
+                        help="Only save N blackout and heat map pictures, one per second")
     args = parser.parse_args()
+    if args.save_frames is not None and args.save_frames < 1:
+        parser.error("--save-frames must be 1 or more")
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     if args.background:
         cfg["background"]["path"] = args.background
     if args.no_overlay:
         cfg["output"]["overlay"] = False
-    run(args.video, cfg, args.max_seconds, args.views)
+    if args.save_frames:
+        save_frames(args.video, cfg, args.save_frames)
+    else:
+        run(args.video, cfg, args.max_seconds, args.views)
 
 
 if __name__ == "__main__":
