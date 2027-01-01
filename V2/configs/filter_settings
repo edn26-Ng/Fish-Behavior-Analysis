@@ -1,0 +1,46 @@
+# Settings for the V2 fish isolation pipeline (V2/tools/run_pipeline and build_background.py).
+# One section per step, in the order the steps run. Pixels are left-eye pixels.
+
+clean:                        # step 1: V2/pipeline/apply_filters.py
+  tank_mask:                  # copied from V1 (measured on Nov 23 footage); re-measure if the camera moves
+    enabled: true
+    center: [935, 520]        # [x, y]
+    radius: 500               # covers the water, leaves out the rim and floor
+  deglare:                    # copied from V1
+    enabled: true
+    window: 5                 # frames looked at together: this one, 2 before and 2 after
+    v_min: 190                # glare = brightness at or above this ...
+    s_max: 70                 # ... and colour saturation at or below this
+
+background:                   # step 2: V2/pipeline/background_subtraction.py
+  path: runs/v2/empty_tank.png  # empty-tank picture; build_background.py writes it (not in git)
+  match_brightness: true      # when building the picture, undo camera auto-exposure first
+  floor_yellowness: 0.08      # search only where the empty tank is at least this yellow. Leaves out the
+                              # net, the rim and steady glare, where fish can't be told apart
+  threshold: 0.6              # fish score (0-1) a pixel needs. Higher = fewer false fish, more missed
+  open: 9                     # pixels. Removes specks, bubbles and spurs thinner than this. 0 = off
+  min_area: 800               # pixels. Drops blobs smaller than this
+  # How much each colour difference counts in the fish score. Fixed numbers, set from 3 frames labelled
+  # by eye. Set them again if the water, light or camera changes.
+  weights: [-1.372, 4.138, -1.908, 0.948, 1.832, -1.676, 3.369, 2.202, -1.955, 0.054]
+
+heatmap:                      # step 3: V2/pipeline/heatmap.py
+  max_hole_px: 150            # fill holes up to this area; a hole inside a fish would look like an edge
+  smooth_sigma: 2.0           # blur in pixels; higher = fewer false splits, but thin necks fade
+
+isolate:                      # step 4: V2/pipeline/isolate.py
+  fish_area_px: 2200          # area of one typical fish, judged by eye on the tank1 clip
+  min_area_ratio: 0.3         # blob smaller than this x fish_area_px = noise
+  min_part_ratio: 0.4         # split part smaller than this x fish_area_px = piece of a fish, joined back
+  split_ratio: 0.85           # split where heat falls below this x the dimmer peak; higher = more splits
+  whole_solidity: 0.7         # undo a split if both halves together are fish-sized and this solid
+  clump_area_ratio: 1.7       # larger than this x fish_area_px = clump
+  ragged_area_ratio: 1.3      # larger than this and ragged (next line) = clump
+  min_solidity: 0.6           # area / convex hull area; lower = more ragged
+  max_fish_per_blob: 8        # blobs larger than this many fish are flagged whole, not split
+
+output:
+  dir: runs/v2                # one CSV and one overlay video per recording (not in git)
+  overlay: true               # false = CSV only, which is faster
+  overlay_scale: 0.5          # size of the overlay video compared with the left-eye picture
+  show_heatmap: true          # tint the overlay with the heat map
