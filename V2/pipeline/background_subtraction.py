@@ -2,8 +2,8 @@
 Step 2: build the empty-tank picture, and find what differs from it (the fish).
 
 Not run on its own. Make the picture with V2/tools/build_background.py, then from the repo root:
-    from V2.pipeline import background
-    foreground = background.subtract_background(cleaned, empty_tank, tank_mask, cfg)
+    from V2.pipeline import background_subtraction
+    foreground = background_subtraction.subtract_background(cleaned, empty_tank, tank_mask, cfg)
 
 The picture is fixed: one that kept updating would slowly absorb resting fish. It is the median
 of many frames, so a fish that stays in one place for over half of them ends up in the picture.

@@ -37,7 +37,7 @@ import yaml
 # Allow running from the repo root without installing anything.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from V2.pipeline import background, clean, heatmap, isolate
+from V2.pipeline import apply_filters, background_subtraction, heatmap, isolate
 
 COLUMNS = ["video", "frame", "timestamp_s", "det", "x1", "y1", "x2", "y2", "cx", "cy",
            "area_px", "is_clump"]
@@ -68,7 +68,7 @@ def read_frames(cap: cv2.VideoCapture) -> Iterator[np.ndarray]:
         ok, frame = cap.read()
         if not ok:
             return
-        yield clean.left_eye(frame)
+        yield apply_filters.left_eye(frame)
 
 
 def with_neighbours(frames: Iterable[np.ndarray], size: int) -> Iterator[tuple[np.ndarray, list]]:
@@ -167,10 +167,10 @@ def run(video: Path, cfg: dict, max_seconds: float | None = None, views: bool = 
             if max_seconds is not None and seconds > max_seconds:
                 break
 
-            cleaned, tank_mask = clean.clean_frame(raw, cfg["clean"], window=neighbours)
+            cleaned, tank_mask = apply_filters.clean_frame(raw, cfg["clean"], window=neighbours)
             if empty_tank is None:
                 empty_tank = load_background(Path(cfg["background"]["path"]), cleaned.shape[:2])
-            fg = background.subtract_background(cleaned, empty_tank, tank_mask, cfg["background"])
+            fg = background_subtraction.subtract_background(cleaned, empty_tank, tank_mask, cfg["background"])
             heat = heatmap.make_heatmap(fg, cfg["heatmap"])
             detections = isolate.isolate_fish(fg, heat, cfg["isolate"])
 

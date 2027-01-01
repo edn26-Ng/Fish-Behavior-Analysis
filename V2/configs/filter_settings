@@ -1,7 +1,7 @@
 # Settings for the V2 fish isolation pipeline (V2/tools/run_pipeline and build_background.py).
 # One section per step, in the order the steps run. Pixels are left-eye pixels.
 
-clean:                        # step 1: V2/pipeline/clean.py
+clean:                        # step 1: V2/pipeline/apply_filters.py
   tank_mask:                  # copied from V1 (measured on Nov 23 footage); re-measure if the camera moves
     enabled: true
     center: [935, 520]        # [x, y]
@@ -12,7 +12,7 @@ clean:                        # step 1: V2/pipeline/clean.py
     v_min: 190                # glare = brightness at or above this ...
     s_max: 70                 # ... and colour saturation at or below this
 
-background:                   # step 2: V2/pipeline/background.py
+background:                   # step 2: V2/pipeline/background_subtraction.py
   path: runs/v2/empty_tank.png  # empty-tank picture; build_background.py writes it (not in git)
   match_brightness: true      # when building the picture, undo camera auto-exposure first
   floor_yellowness: 0.08      # search only where the empty tank is at least this yellow. Leaves out the

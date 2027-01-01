@@ -20,7 +20,7 @@ import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root, for `import V2...`
-from V2.pipeline import background, clean  # noqa: E402
+from V2.pipeline import apply_filters, background_subtraction  # noqa: E402
 
 DEFAULT_CONFIG = Path("V2/configs/filter_settings")
 DEFAULT_OUT = "runs/background/empty_tank.png"
@@ -41,7 +41,7 @@ def cleaned_frames(video: Path, count: int, clean_cfg: dict):
     if not cap.isOpened():
         raise SystemExit(f"Cannot open {video}")
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    half = max(1, int(clean.settings(clean_cfg)["deglare"]["window"])) // 2
+    half = max(1, int(apply_filters.settings(clean_cfg)["deglare"]["window"])) // 2
     if total < 2 * half + 1:
         raise SystemExit(f"{video} is too short ({total} frames)")
     # dict.fromkeys drops repeats when the video has fewer frames than asked for.
@@ -53,9 +53,9 @@ def cleaned_frames(video: Path, count: int, clean_cfg: dict):
             ok, frame = cap.read()
             if not ok:
                 break
-            window.append(clean.left_eye(frame))
+            window.append(apply_filters.left_eye(frame))
         if len(window) == 2 * half + 1:
-            yield clean.clean_frame(window[half], clean_cfg, window)[0]
+            yield apply_filters.clean_frame(window[half], clean_cfg, window)[0]
         else:
             print(f"Skipped frame {centre}: could not read it and its neighbours")
     cap.release()
@@ -76,7 +76,7 @@ def main() -> None:
     frames = list(cleaned_frames(args.video, args.frames, cfg.get("clean") or {}))
     if not frames:
         raise SystemExit("No frames could be read")
-    picture = background.build_background(frames, background_cfg)
+    picture = background_subtraction.build_background(frames, background_cfg)
     out.parent.mkdir(parents=True, exist_ok=True)
     if not cv2.imwrite(str(out), picture):
         raise SystemExit(f"Could not write {out}")
